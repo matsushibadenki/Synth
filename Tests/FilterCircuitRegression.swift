@@ -3,12 +3,14 @@
 extension CurtisFilter {
     fileprivate var circuitCapacitors: SIMD4<Float> { state }
 }
-func checkCircuitResidual() {
+func checkCircuitResidual(rev2: Bool) {
     var normal: Float=0, extreme: Float=0
+    let curvature = rev2 ? SIMD4<Float>(3.24, 0.81, 0.81, 0.81) : SIMD4(repeating: 1.96)
+    let compensation: Float = rev2 ? 0.16 : 0
     for sr: Float in [88200,192000,384000] {
         for cutoffRatio: Float in [0.0003,0.01,0.1,0.4] {
             for resonance: Float in [0,0.7,1,1.2] {
-                var filter=CurtisFilter()
+                var filter=CurtisFilter(rev2: rev2)
                 let k=min(4.5,resonance*4.4)
                 for n in 0..<2048 {
                     let ratio=cutoffRatio*(n%257<100 ? 0.1:1)
@@ -18,8 +20,8 @@ func checkCircuitResidual() {
                     let output=filter.process(input,cutoff:cutoff,resonance:resonance,sampleRate:sr)
                     precondition(output.isFinite && abs(output)<4,"Circuit must remain bounded during overload and high resonance")
                     let y=(before+filter.circuitCapacitors)*0.5
-                    let v=SIMD4(AnalogSignalPath.mixer(input)-k*y.w,y.x,y.y,y.z)-y
-                    let current=v/(1+1.96*v*v).squareRoot()
+                    let v=SIMD4(AnalogSignalPath.mixer(input)*(1+compensation*k)-k*y.w,y.x,y.y,y.z)-y
+                    let current=v/(1+curvature*v*v).squareRoot()
                     let r=y-before-g*current
                     let error=max(max(abs(r.x),abs(r.y)),max(abs(r.z),abs(r.w)))
                     if cutoffRatio<=0.1 { normal=max(normal,error) } else { extreme=max(extreme,error) }
@@ -30,8 +32,8 @@ func checkCircuitResidual() {
     print("OTA/capacitor equation residual: audio band \(normal), extreme cutoff \(extreme)")
     precondition(normal<0.00001 && extreme<0.001,"Trapezoidal circuit solve must converge under modulation and overload")
 }
-func circuitGain(sr:Float,frequency:Float,cutoff:Float,resonance:Float,amplitude:Float)->Float {
-    var filter=CurtisFilter(),energy:Double=0
+func circuitGain(sr:Float,frequency:Float,cutoff:Float,resonance:Float,amplitude:Float,rev2:Bool=false)->Float {
+    var filter=CurtisFilter(rev2: rev2),energy:Double=0
     for n in 0..<Int(sr*0.3) {
         let input=amplitude*sinf(2 * .pi*frequency*Float(n)/sr)
         let out=filter.process(input,cutoff:cutoff,resonance:resonance,sampleRate:sr)
@@ -64,5 +66,24 @@ func checkCircuitResponse() {
     }
     print("Biased input: zero idle output, monotonic overload, driven gain \(hot)/\(quiet) passed")
 }
-checkCircuitResidual()
+checkCircuitResidual(rev2: false)
+checkCircuitResidual(rev2: true)
 checkCircuitResponse()
+
+let rev2Bass = circuitGain(sr:384000,frequency:20,cutoff:1000,resonance:0.7,amplitude:0.001,rev2:true)
+let rev3Bass = circuitGain(sr:384000,frequency:20,cutoff:1000,resonance:0.7,amplitude:0.001)
+precondition((1.45...1.55).contains(rev2Bass/rev3Bass), "Rev.2 voicing should retain more low end with resonance")
+
+for sr: Float in [352_800, 384_000] {
+    let attack: Float = 0.1
+    let coefficients = EnvelopeCoefficients(attack: attack, decay: 0.1, sustain: 0.5,
+                                            release: 0.1, sr: sr, rev2Filter: true)
+    var envelope = AnalogEnvelope()
+    envelope.trigger()
+    let midpoint = Int(sr * attack / 2)
+    for _ in 0..<midpoint { envelope.advance(gate: true, coefficients: coefficients) }
+    precondition((0.53...0.54).contains(envelope.level), "Earlier filter envelope attack should approach a linear ramp")
+    for _ in 0..<midpoint { envelope.advance(gate: true, coefficients: coefficients) }
+    precondition(envelope.level > 0.999, "Filter attack must preserve its time setting")
+}
+print("Rev.2 filter bass retention and near-linear filter attack passed")

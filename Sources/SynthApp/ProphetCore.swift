@@ -1,6 +1,7 @@
 import AVFoundation
 import AudioToolbox
 import Foundation
+import Darwin
 import simd
 
 final class SharedSynthParameters {
@@ -160,12 +161,17 @@ private struct VoiceCard {
 private enum EnvelopeShape {
     static let attackTarget: Double = 1.26
     static let attackRate = Float(log(attackTarget / (attackTarget - 1)))
+    static let rev2FilterAttackTarget: Double = 4
+    static let rev2FilterAttackRate = Float(log(4.0 / 3.0))
 }
 
 private struct EnvelopeCoefficients {
     var attack: Float, decay: Float, release: Float, sustain: Float, sustainSlew: Float
-    init(attack: Float, decay: Float, sustain: Float, release: Float, sr: Float) {
-        self.attack = -expm1f(-EnvelopeShape.attackRate / max(1,attack*sr))
+    var attackTarget: Double
+    init(attack: Float, decay: Float, sustain: Float, release: Float, sr: Float, rev2Filter: Bool = false) {
+        attackTarget = rev2Filter ? EnvelopeShape.rev2FilterAttackTarget : EnvelopeShape.attackTarget
+        let attackRate = rev2Filter ? EnvelopeShape.rev2FilterAttackRate : EnvelopeShape.attackRate
+        self.attack = -expm1f(-attackRate / max(1,attack*sr))
         self.decay = -expm1f(-4.60517 / max(1,decay*sr))
         self.release = -expm1f(-9.21034 / max(1,release*sr))
         self.sustain = min(1,max(0,sustain))
@@ -197,7 +203,7 @@ private struct AnalogEnvelope {
         if !gate { stage = .release }
         switch stage {
         case .attack:
-            voltage += (EnvelopeShape.attackTarget-voltage)*Double(c.attack)
+            voltage += (c.attackTarget-voltage)*Double(c.attack)
             if voltage >= 1 { voltage = 1; stage = .decay }
         case .decay:
             voltage += (Double(c.sustain)-voltage)*Double(c.decay)
@@ -267,10 +273,20 @@ enum AnalogSignalPath {
 
 private struct CurtisFilter {
     private var state = SIMD4<Float>.zero
+    private let currentCurvature: SIMD4<Float>
+    private let resonanceCompensation: Float
+
+    init(rev2: Bool = false) {
+        // Behavioral SSM-style voicing. Stronger limiting in the summing
+        // stage, with more headroom in the downstream integrators.
+        currentCurvature = rev2 ? SIMD4(3.24, 0.81, 0.81, 0.81) : SIMD4(repeating: 1.96)
+        resonanceCompensation = rev2 ? 0.16 : 0
+    }
+
     mutating func process(_ input: Float, cutoff: Float, resonance: Float, sampleRate: Float, sharedTangent: Float? = nil) -> Float {
         let g = sharedTangent ?? tanf(.pi*min(sampleRate*0.4,max(5,cutoff))/sampleRate)
         let k = min(4.5,max(0,resonance)*4.4)
-        let drive = AnalogSignalPath.mixer(input)
+        let drive = AnalogSignalPath.mixer(input) * (1 + resonanceCompensation * k)
         // Trapezoidal integration of four OTA/capacitor stages:
         // y[i] = state[i] + g * current(input[i] - y[i]).
         // The bounded differential-pair current is v/sqrt(1+(1.4*v)^2).
@@ -288,7 +304,7 @@ private struct CurtisFilter {
         y.w=y.z*G+memory.w
         for _ in 0..<(g > 0.5 ? 4 : 3) {
             let voltage=SIMD4(drive-k*y.w,y.x,y.y,y.z)-y
-            let inverse=1/(1+1.96*voltage*voltage).squareRoot()
+            let inverse=1/(1+currentCurvature*voltage*voltage).squareRoot()
             let residual=y-state-g*voltage*inverse
             let slope=g*inverse*inverse*inverse
             let inverseDenominator=1/(1+slope)
@@ -302,9 +318,7 @@ private struct CurtisFilter {
             delta.w=B.w*delta.z+C.w
             y += delta
             // Newton's remaining equation error is quadratic in this correction.
-            // With g <= tan(0.4*pi), k <= 4.5 and this current's curvature,
-            // a 2e-5 correction leaves < 3e-8 truncation residual (below Float
-            // roundoff here). Avoid another full solve at the noise floor.
+            // Avoid another full solve once the correction reaches the audio noise floor.
             if max(max(abs(delta.x),abs(delta.y)),max(abs(delta.z),abs(delta.w))) < 0.00002 { break }
         }
         state=2*y-state
@@ -517,7 +531,8 @@ private struct VoiceState {
     var syncOscillator = SyncEdgeOscillator()
     var filterCoefficientTarget = EnvelopeCoefficients(attack:0.01,decay:0.1,sustain:0.8,release:0.1,sr:192000)
     var ampCoefficientTarget = EnvelopeCoefficients(attack:0.01,decay:0.1,sustain:0.8,release:0.1,sr:192000)
-    var filter = CurtisFilter()
+    var filter = CurtisFilter(rev2: true)
+    var coefficientsInitialized = false
     var ladderFilter = LadderColorFilter()
     var dcInput: Float = 0, dcOutput: Float = 0
     init(index: Int) {
@@ -557,6 +572,40 @@ private struct RenderRates {
     }
 }
 
+/// Render-thread state. Ignore isolated deadline spikes, then recover more
+/// slowly than we shed voices so a busy device does not cycle through limits.
+private struct PolyphonyBudget {
+    var limit = ExpressionParameters.minimumVoices
+    private var overloaded = 0.0
+    private var overloadedBuffers = 0
+    private var spare = 0.0
+    private var cooldown = 0.0
+
+    mutating func observe(elapsed: Double, duration: Double, demanding: Bool) {
+        cooldown = max(0, cooldown - duration)
+        let load = elapsed / duration
+        if load >= 0.9 {
+            spare = 0
+            overloaded += duration
+            overloadedBuffers += 1
+            if overloaded >= 0.012, overloadedBuffers >= 3, limit > ExpressionParameters.minimumVoices {
+                limit -= 1
+                overloaded = 0
+                overloadedBuffers = 0
+                cooldown = 3
+            }
+        } else {
+            overloaded = 0
+            overloadedBuffers = 0
+            spare = demanding && load < 0.65 && cooldown == 0 ? spare + duration : 0
+            if spare >= 0.12, limit < ExpressionParameters.maximumVoices {
+                limit += 1
+                spare = 0
+            }
+        }
+    }
+}
+
 class ProphetLikeAudioUnit: AUAudioUnit {
     let effectStorage: SharedEffects
     private var effectsDSP: EffectsRackDSP?
@@ -568,16 +617,24 @@ class ProphetLikeAudioUnit: AUAudioUnit {
     private var renderParameters = SynthParameters()
 
     private var rates = RenderRates(host: 48_000)
-    private var voices = (0..<8).map { VoiceState(index: $0) }
-    private var voiceLimit = 5
-    private var processingVoiceCount: Int {
-        voiceLimit == voices.count || voices[5...].contains(where: { $0.active }) ? voices.count : voiceLimit
+    private var voices = (0..<ExpressionParameters.maximumVoices).map { VoiceState(index: $0) }
+    private var voiceLimit = ExpressionParameters.minimumVoices
+    private var polyphony = PolyphonyBudget()
+
+    func recordRenderTime(since start: UInt64, frames: UInt32) {
+        guard !isRenderingOffline, frames > 0, renderParameters.expression.enabled else { return }
+        let elapsed = Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start) * 1e-9
+        let demanding = voices.prefix(voiceLimit).allSatisfy(\.active)
+        polyphony.observe(elapsed: elapsed, duration: Double(frames) / Double(rates.host), demanding: demanding)
     }
     private var decimator = VoiceDecimator(factor:4)
     private var smoothedControls = SIMD8<Float>.zero
     private var smoothedPolyMod = SIMD2<Float>.zero
     private var smoothedWheelMix: Float = 0
     private var controlsInitialized = false
+    private var mixGain: Float = 0.18
+    private var spectralOscillator = SpectralOscillatorBank()
+    private var spectralBlend: Float = 0
     private var ageCounter: UInt64 = 0
     private var rrCursor: Int = 0
 
@@ -624,13 +681,16 @@ class ProphetLikeAudioUnit: AUAudioUnit {
     func resetHostPerformance(clearQueue:Bool = true) {
         if clearQueue { eventLock.lock();pendingEventCount=0;pendingEventOverflow=false;eventLock.unlock() }
         heldKeys.removeAll();lastUnison=false;rrCursor=0;ageCounter=0
-        voiceLimit = 5
+        voiceLimit = ExpressionParameters.minimumVoices
+        polyphony = PolyphonyBudget()
         oscillatorAmounts = .zero
         for i in heldVelocities.indices { heldVelocities[i]=1 }
         for i in voices.indices { voices[i]=VoiceState(index:i) }
         decimator.reset();effectsDSP?.reset();controlsInitialized=false
         lfoPhase=0;pink = .zero;referencePhase=0;expressionPhase=0
         rngState=0x1234ABCD;renderParameterOverride=nil
+        spectralOscillator.reset()
+        spectralBlend = 0
     }
     func hostNoteOn(_ note: Int, velocity: Float, parameters: SynthParameters) {
         updateVoiceMode(parameters)
@@ -643,7 +703,9 @@ class ProphetLikeAudioUnit: AUAudioUnit {
     }
 
     private func updateVoiceMode(_ parameters: SynthParameters) {
-        let limit = parameters.expression.voiceLimit
+        let available = isRenderingOffline ? ExpressionParameters.maximumVoices : polyphony.limit
+        let limit = parameters.expression.enabled ? available : ExpressionParameters.minimumVoices
+        let previousLimit = voiceLimit
         let changedLimit = limit != voiceLimit
         let changedUnison = parameters.unisonMode != lastUnison
         guard changedLimit || changedUnison else { return }
@@ -662,6 +724,15 @@ class ProphetLikeAudioUnit: AUAudioUnit {
             for note in 0..<128 where notes.contains(note) {
                 handleNoteOn(note, velocity: heldVelocities[note], parameters: parameters)
             }
+        } else if limit > previousLimit {
+            var remaining = min(limit - previousLimit, voices.prefix(limit).reduce(0) { $0 + ($1.active ? 0 : 1) })
+            guard remaining > 0 else { return }
+            for note in 0..<128 where heldKeys.contains(note) {
+                if voices.prefix(limit).contains(where: { $0.held && $0.note == note }) { continue }
+                handleNoteOn(note, velocity: heldVelocities[note], parameters: parameters)
+                remaining -= 1
+                if remaining == 0 { break }
+            }
         }
     }
 
@@ -672,10 +743,13 @@ class ProphetLikeAudioUnit: AUAudioUnit {
     override func allocateRenderResources() throws {
         try super.allocateRenderResources()
         rates = RenderRates(host: Float(outputBus.format.sampleRate))
+        polyphony = PolyphonyBudget()
         renderParameters = parameterStorage.snapshot()
         effectsDSP = EffectsRackDSP(sampleRate:rates.host)
         decimator = VoiceDecimator(factor:rates.oversampling)
         controlsInitialized = false
+        spectralOscillator.reset()
+        spectralBlend = 0
         oscillatorAmounts = .zero
         // A new device rate starts a new sample timeline; do not interpret the
         // previous resource lifetime's pulse width as an audio-rate movement.
@@ -694,6 +768,9 @@ class ProphetLikeAudioUnit: AUAudioUnit {
     override var internalRenderBlock: AUInternalRenderBlock {
         return { [weak self] _, _, frameCount, _, outputData, _, _ in
             guard let self, let rack = self.effectsDSP else { return kAudioUnitErr_Uninitialized }
+            let isStandalone = self.renderParameterOverride == nil
+            let start = isStandalone ? clock_gettime_nsec_np(CLOCK_UPTIME_RAW) : 0
+            defer { if isStandalone { self.recordRenderTime(since: start, frames: frameCount) } }
             if let override=self.renderParameterOverride { self.renderParameters=override }
             else if let latest = self.parameterStorage.trySnapshot() { self.renderParameters = latest }
             let p = self.renderParameters
@@ -744,24 +821,39 @@ class ProphetLikeAudioUnit: AUAudioUnit {
             let oscillatorTarget = p.expression.enabled
                 ? SIMD2(ExpressionParameters.unit(p.expression.oscillatorColor), ExpressionParameters.unit(p.expression.mixerDrive))
                 : .zero
+            let spectralTarget = p.expression.enabled ? ExpressionParameters.unit(p.spectral?.blend ?? 0) : 0
+            let spectralBalance = ExpressionParameters.unit(p.spectral?.balance ?? 0.5) * 2 - 1
+            if initializeControls { self.spectralBlend = spectralTarget }
+            if let settings = p.spectral, spectralTarget > 0 {
+                self.spectralOscillator.prepare(rate: sr, oversampling: rates.oversampling, settings: settings)
+            }
             let ratioA = powf(2,(p.oscAFrequency.rounded()-24)/12)
             let ratioB = powf(2,(p.oscBFrequency.rounded()-24)/12)
             let globalTune = p.masterTuneSemitones+p.pitchWheel*7
             let tuningRatio = powf(2,globalTune/12)
             let needsGlide=p.unisonMode && p.glideTime>0
             let glideCoefficient = -expm1(-1/(Double(sr)*Double(max(0.001,p.glideTime))))
-            let processingCount = self.processingVoiceCount
-            for vi in 0..<processingCount {
+            // Keep the original five oscillators free-running. Extra voices
+            // only cost DSP while sounding, including their retirement tails.
+            var processingMask: UInt32 = 0b11111
+            for index in ExpressionParameters.minimumVoices..<self.voices.count {
+                if self.voices[index].active { processingMask |= 1 << index }
+                else { self.voices[index].coefficientsInitialized = false }
+            }
+            let targetMixGain = 0.18 * sqrtf(8 / Float(max(8, processingMask.nonzeroBitCount)))
+            if initializeControls { self.mixGain = targetMixGain }
+            for vi in self.voices.indices where processingMask & (1 << vi) != 0 {
                 let card = self.voices[vi].card
                 self.voices[vi].filterCoefficientTarget = EnvelopeCoefficients(
                     attack:p.envAAttack*card.filterTimes.x,decay:p.envADecay*card.filterTimes.y,
                     sustain:p.envASustain+card.filterSustain*p.envASustain*(1-p.envASustain),
-                    release:p.releaseEnabled ? p.envARelease*card.filterTimes.z : 0.005,sr:sr)
+                    release:p.releaseEnabled ? p.envARelease*card.filterTimes.z : 0.005,sr:sr,rev2Filter:true)
                 self.voices[vi].ampCoefficientTarget = EnvelopeCoefficients(
                     attack:p.envBAttack*card.amplifierTimes.x,decay:p.envBDecay*card.amplifierTimes.y,
                     sustain:p.envBSustain+card.amplifierSustain*p.envBSustain*(1-p.envBSustain),
                     release:p.releaseEnabled ? p.envBRelease*card.amplifierTimes.z : 0.005,sr:sr)
-                if initializeControls {
+                if initializeControls || !self.voices[vi].coefficientsInitialized {
+                    self.voices[vi].coefficientsInitialized = true
                     self.voices[vi].filterCoefficients=self.voices[vi].filterCoefficientTarget
                     self.voices[vi].ampCoefficients=self.voices[vi].ampCoefficientTarget
                 }
@@ -784,6 +876,13 @@ class ProphetLikeAudioUnit: AUAudioUnit {
 
             self.voices.withUnsafeMutableBufferPointer { voiceBuffer in
                 for i in 0..<Int(frameCount) {
+                    if self.spectralBlend != spectralTarget {
+                        self.spectralBlend += (spectralTarget - self.spectralBlend) * rates.controlSlew
+                        if abs(spectralTarget - self.spectralBlend) < 0.00001 {
+                            self.spectralBlend = spectralTarget
+                        }
+                    }
+                    self.mixGain += (targetMixGain - self.mixGain) * rates.controlSlew
                     self.smoothedControls += (controlTarget-self.smoothedControls)*rates.controlSlew
                     self.smoothedPolyMod += (polyTarget-self.smoothedPolyMod)*rates.controlSlew
                     self.smoothedWheelMix += (p.wheelSourceMix-self.smoothedWheelMix)*rates.controlSlew
@@ -804,7 +903,10 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                     self.colorAmounts += (p.expression.colorAmounts-self.colorAmounts)*rates.controlSlew
                     let expressionWave=(self.expressionAmounts.y == 0 && self.expressionAmounts.z == 0) ? 0:sinf(self.expressionPhase)
                     let motion = expressionWave*self.expressionAmounts.y*0.16
-                    for vi in 0..<processingCount {
+                    var hostVoices = processingMask
+                    while hostVoices != 0 {
+                        let vi = hostVoices.trailingZeroBitCount
+                        hostVoices &= hostVoices - 1
                         voiceBuffer[vi].filterCoefficients.approach(voiceBuffer[vi].filterCoefficientTarget,coefficient:rates.controlSlew)
                         voiceBuffer[vi].ampCoefficients.approach(voiceBuffer[vi].ampCoefficientTarget,coefficient:rates.controlSlew)
                         voiceBuffer[vi].card.advance(seconds:1/Double(hostRate),tuneCoefficient:rates.tuneSlew)
@@ -835,7 +937,10 @@ class ProphetLikeAudioUnit: AUAudioUnit {
 
                         var outL: Float = 0
 
-                        for vi in 0..<processingCount {
+                        var internalVoices = processingMask
+                        while internalVoices != 0 {
+                            let vi = internalVoices.trailingZeroBitCount
+                            internalVoices &= internalVoices - 1
                             voiceBuffer[vi].filterEnvelope.advance(gate:voiceBuffer[vi].held,coefficients:voiceBuffer[vi].filterCoefficients)
                             voiceBuffer[vi].ampEnvelope.advance(gate:voiceBuffer[vi].held,coefficients:voiceBuffer[vi].ampCoefficients)
                             if !voiceBuffer[vi].held && voiceBuffer[vi].ampEnvelope.level == 0 { voiceBuffer[vi].active = false }
@@ -913,6 +1018,16 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                                 oscB += PWMPulse.heldCorrection(phase:voiceBuffer[vi].phaseB,step:hzB/sr,baselineStep:hzB/sr,
                                     width:pwB,widthStep:widthStepB,mix:noisePWMMix,history:&voiceBuffer[vi].noisePulseB,originalPulse:pulseB)
                             }
+                            if self.spectralBlend > 0 && voiceBuffer[vi].active {
+                                let depth = min(1, max(0, 0.8
+                                    + (p.lfoToPWA ? wheel * 0.5 : 0)
+                                    + (p.polyModToPWA ? poly * 0.5 : 0)))
+                                let spectral = self.spectralOscillator.sample(slot: vi, trigger: voiceBuffer[vi].age,
+                                    phase: voiceBuffer[vi].phaseA / (2 * .pi), increment: hzA / sr,
+                                    depth: depth, balance: spectralBalance, synced: syncFraction != nil)
+                                let signal = spectral / sqrtf(1 + 0.65 * spectral * spectral)
+                                oscA += (signal - oscA) * self.spectralBlend
+                            }
                             voiceBuffer[vi].subPhase += Double.pi * Double(min(sr*0.45,voiceBuffer[vi].glideHz)) / Double(sr)
                             if voiceBuffer[vi].subPhase >= 2.0 * .pi {
                                 voiceBuffer[vi].subPhase -= 2.0 * .pi
@@ -970,7 +1085,7 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                             }
                             outL += voiceOut*gain
                         }
-                        self.decimator.push(outL*0.18)
+                        self.decimator.push(outL*self.mixGain)
                     }
                     var mono = self.decimator.output()
                     self.referencePhase += 2 * .pi * 440 / hostRate
@@ -1136,5 +1251,254 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                 voices[i].glideHz = voices[i].targetHz; voices[i].glide.reset(hz)
             }
         }
+    }
+}
+
+// Swift port of Spectral-Dynamics-Synthesis NativeEngine spectrum/voice/oscillator.
+// The original 32 complex partials, five timbres and three sidebands run with
+// the instrument's existing frequency, sync, envelopes and filter.
+private struct SpectralOscillatorBank {
+    private static let count = 32
+    private static let tableSize = 2048
+    private static let circle = (0...tableSize).map { index in
+        let angle = 2 * Double.pi * Double(index) / Double(tableSize)
+        return SIMD2(Float(cos(angle)), Float(sin(angle)))
+    }
+    private static let gradients = (1...count).map { sinf(Float($0) * 2.17) }
+    private static let profiles: [(modulation: Float, ratio: Double, articulation: Float, interaction: Float)] = [
+        (0.16, 0.271_828, 0, 0.08), (0.24, 0.5, 0, 0.14),
+        (0.65, 0.271_828, 0, 0.55), (1, 2.0.squareRoot(), 1, 0.25),
+        (0.8, 0.618_034, -1, 1.35)
+    ]
+
+    private struct Partial {
+        var state = SIMD2<Float>.zero
+        var output = SIMD2<Float>.zero
+        var step = SIMD2<Float>.zero
+    }
+
+    private struct Slot {
+        var partials = Array(repeating: Partial(), count: SpectralOscillatorBank.count)
+        var trigger: UInt64 = 0
+        var remaining = 0
+        var age: Float = 0
+        var motionPhase: Float = 0
+        var modulationPhase = 0.0
+        var modulationRatio = 0.0
+        var sidebands = SIMD4<Float>.zero
+        var sidebandSteps = SIMD4<Float>.zero
+
+        mutating func reset() {
+            for index in partials.indices { partials[index] = Partial() }
+            trigger = 0
+            remaining = 0
+            age = 0
+            motionPhase = 0
+            modulationPhase = 0
+            modulationRatio = 0
+            sidebands = .zero
+            sidebandSteps = .zero
+        }
+    }
+
+    private let circle = Self.circle
+    private let gradients = Self.gradients
+    private var slots = (0..<ExpressionParameters.maximumVoices).map { _ in Slot() }
+    private var source = Array(repeating: SIMD2<Float>.zero, count: count)
+    private var controls: SpectralOscillatorSettings?
+    private var rate: Float = 0
+    private var interval = 32
+    private var spread: Float = 0
+    private var upward: Float = 0
+    private var downward: Float = 0
+    private var coupling: Float = 0
+    private var motion: Float = 0
+    private var ratio = 0.0
+    private var articulation: Float = 0
+    private var weights = SIMD4<Float>.zero
+
+    mutating func reset() {
+        for index in slots.indices { slots[index].reset() }
+    }
+
+    mutating func prepare(rate: Float, oversampling: Int, settings: SpectralOscillatorSettings) {
+        let interval = 32 * oversampling
+        if self.rate != rate || self.interval != interval {
+            reset()
+        } else if controls == settings {
+            return
+        }
+
+        self.rate = rate
+        self.interval = interval
+        controls = settings
+        let position = ExpressionParameters.unit(settings.timbre) * 4
+        let left = Int(position)
+        let right = min(left + 1, 4)
+        let blend = position - Float(left)
+        let lhs = Self.profiles[left]
+        let rhs = Self.profiles[right]
+        func mix(_ a: Float, _ b: Float) -> Float { a + (b - a) * blend }
+        let interaction = mix(lhs.interaction, rhs.interaction)
+        let tilt = ExpressionParameters.unit(settings.tilt)
+        let transport = (ExpressionParameters.unit(settings.flow) * 2 - 1) * 16
+        spread = ExpressionParameters.unit(settings.diffusion) * 18 * interaction
+        upward = max(transport, 0) * interaction
+        downward = max(-transport, 0) * interaction
+        coupling = ExpressionParameters.unit(settings.coupling) * 24 * interaction
+        motion = ExpressionParameters.unit(settings.motion) * (0.4 + interaction)
+        ratio = lhs.ratio + (rhs.ratio - lhs.ratio) * Double(blend)
+        articulation = mix(lhs.articulation, rhs.articulation)
+        weights = Self.besselWeights(ExpressionParameters.unit(settings.modulation) * mix(lhs.modulation, rhs.modulation) * 2.5)
+
+        for index in source.indices {
+            let a = Self.drive(left, harmonic: index + 1, tilt: tilt)
+            let b = Self.drive(right, harmonic: index + 1, tilt: tilt)
+            source[index] = (a + (b - a) * blend) * 18
+        }
+    }
+
+    private static func drive(_ profile: Int, harmonic: Int, tilt: Float) -> SIMD2<Float> {
+        let n = Float(harmonic)
+        switch profile {
+        case 0: return SIMD2(harmonic == 1 ? 1.2 : 0, 0)
+        case 1: return SIMD2(0, harmonic.isMultiple(of: 2) ? 0 : -0.95 / powf(n, 1.75 - tilt))
+        case 2: return SIMD2(0, -0.72 / powf(n, 1.65 - tilt))
+        case 3:
+            let amplitude: Float
+            switch harmonic {
+            case 1: amplitude = 0.62
+            case 2: amplitude = 0.18
+            case 3: amplitude = 0.9
+            case 5: amplitude = 0.67
+            case 8: amplitude = 0.43
+            case 13: amplitude = 0.24
+            default: amplitude = 0
+            }
+            let phase = n * 1.37
+            return SIMD2(cosf(phase), sinf(phase)) * (amplitude * (0.65 + tilt * 0.8))
+        default:
+            let distance = (n - (3 + 12 * tilt)) / 3.2
+            let amplitude = (harmonic == 1 ? Float(0.44) : 0.02) + expf(-distance * distance) * 0.48
+            let phase = 0.22 * n * n
+            return SIMD2(cosf(phase), sinf(phase)) * amplitude
+        }
+    }
+
+    private static func besselWeights(_ index: Float) -> SIMD4<Float> {
+        let half = index * 0.5
+        var initial: Float = 1
+        var result = SIMD4<Float>.zero
+        for order in 0...3 {
+            if order > 0 { initial *= half / Float(order) }
+            var term = initial
+            var sum = initial
+            for k in 1...8 {
+                term *= -half * half / Float(k * (k + order))
+                sum += term
+            }
+            result[order] = sum
+        }
+        return result
+    }
+
+    private mutating func update(_ index: Int) {
+        let dt = Float(interval) / rate
+        let inverseInterval = 1 / Float(interval)
+        let motion = motion
+        let gradients = gradients
+        let source = source
+        let spread = spread, upward = upward, downward = downward
+        let coupling = coupling, articulation = articulation
+        let ratio = ratio, weights = weights
+
+        slots.withUnsafeMutableBufferPointer { slots in
+            slots[index].age = min(60, slots[index].age + dt)
+            let age = slots[index].age
+            let metallicDecay = expf(-age * 3.8)
+            let bloom = 1 - expf(-age * 1.8)
+            slots[index].modulationRatio = ratio
+            slots[index].motionPhase += dt * (0.15 + motion * 2.3)
+            slots[index].motionPhase.formTruncatingRemainder(dividingBy: 1)
+            let phaseMotion = motion * 25 * sinf(2 * .pi * slots[index].motionPhase)
+            slots[index].sidebandSteps = (weights - slots[index].sidebands) * inverseInterval
+
+            slots[index].partials.withUnsafeMutableBufferPointer { partials in
+                // Retain the old lower neighbor while walking the preallocated bins.
+                var lower = partials[0].state
+                for bin in partials.indices {
+                    let current = partials[bin].state
+                    let upper = bin + 1 < partials.count ? partials[bin + 1].state : current
+                    let laplacian = lower + upper - current * 2
+                    let drift = (lower - current) * upward + (upper - current) * downward
+                    let phase = SIMD2(-current.y, current.x) * (phaseMotion * gradients[bin])
+                    let interaction = SIMD2(-laplacian.y, laplacian.x) * coupling
+                    let damping = current * (10 + 35 * (current.x * current.x + current.y * current.y))
+                    let upperWeight = Float(bin) / Float(bin + 2)
+                    let metal = max(articulation, 0) * upperWeight * (1 - metallicDecay) * 0.92
+                    let bloomLoss = max(-articulation, 0) * upperWeight * (1 - bloom) * 0.95
+                    let drive = source[bin] * (1 - metal - bloomLoss)
+                    let next = current + (drive + laplacian * spread + drift + phase + interaction - damping) * dt
+                    let bounded = next * (1.2 / max(1.2, sqrtf(next.x * next.x + next.y * next.y)))
+                    partials[bin].state = bounded
+                    partials[bin].step = (bounded - partials[bin].output) * inverseInterval
+                    lower = current
+                }
+            }
+        }
+    }
+
+    @inline(__always) private static func rotate(_ a: SIMD2<Float>, _ b: SIMD2<Float>) -> SIMD2<Float> {
+        SIMD2(a.x * b.x - a.y * b.y, a.y * b.x + a.x * b.y)
+    }
+
+    @inline(__always) private static func lookup(_ circle: [SIMD2<Float>], phase: Double) -> SIMD2<Float> {
+        let position = phase * Double(tableSize)
+        let index = min(Int(position), tableSize - 1)
+        return circle[index] + (circle[index + 1] - circle[index]) * Float(position - Double(index))
+    }
+
+    mutating func sample(slot index: Int, trigger: UInt64, phase: Double, increment: Float,
+                         depth: Float, balance: Float, synced: Bool) -> Float {
+        if slots[index].trigger != trigger {
+            slots[index].trigger = trigger
+            slots[index].age = 0
+        }
+        if slots[index].remaining == 0 {
+            update(index)
+            slots[index].remaining = interval
+        }
+        slots[index].remaining -= 1
+
+        let circle = circle
+        let fundamental = Self.lookup(circle, phase: phase)
+        var rotor = fundamental
+        var carrier = SIMD2<Float>.zero
+        let ratio = slots[index].modulationRatio
+        let budget = 0.46 / Double(increment) - 3 * ratio
+        slots[index].partials.withUnsafeMutableBufferPointer { partials in
+            for bin in partials.indices {
+                partials[bin].output += partials[bin].step
+                let weight = Float(min(1, max(0, (budget - Double(bin) - 1) * 2)))
+                carrier += Self.rotate(partials[bin].output, rotor) * weight
+                rotor = Self.rotate(rotor, fundamental)
+            }
+        }
+
+        let previousPhase = slots[index].modulationPhase
+        let modPhase = synced ? phase * ratio : previousPhase + Double(increment) * ratio
+        let wrapped = modPhase - floor(modPhase)
+        slots[index].modulationPhase = wrapped
+        slots[index].sidebands += slots[index].sidebandSteps
+        let sidebands = slots[index].sidebands
+        var modulation = SIMD2(sidebands[0], 0)
+        for order in 1...3 {
+            let sidePhase = wrapped * Double(order)
+            let side = Self.lookup(circle, phase: sidePhase - floor(sidePhase))
+            let upper = sidebands[order] * (1 + balance)
+            let lower = sidebands[order] * (1 - balance) * (order.isMultiple(of: 2) ? 1 : -1)
+            modulation += SIMD2(side.x * (upper + lower), side.y * (upper - lower))
+        }
+        return carrier.x + (Self.rotate(carrier, modulation).x - carrier.x) * depth
     }
 }

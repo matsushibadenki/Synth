@@ -4,6 +4,7 @@ import Foundation
 // Source: Sequential CM1000D (2/82), sections 2 and 6-7, pp. 6-5–6-6.
 struct SynthParameters: Codable, Equatable {
     var expression = ExpressionParameters()
+    var spectral: SpectralOscillatorSettings?
     var polyModFilterEnv: Float = 0
     var polyModOscB: Float = 0
     var lfoRateHz: Float = 3
@@ -164,8 +165,10 @@ struct Rev3Program: Codable, Equatable {
     let version: Int
     var pots: [String: Float]
     var switches: [String: Bool]
+    var spectral: SpectralOscillatorSettings?
     init(_ p: SynthParameters) {
         version=1
+        spectral=p.expression.enabled ? p.spectral : nil
         pots=Dictionary(uniqueKeysWithValues:Rev3.knobs.filter(\.programmable).map { ($0.id,$0.clamped(p[keyPath:$0.key])) })
         switches=Dictionary(uniqueKeysWithValues:Rev3.switches.map { ($0.id,p[keyPath:$0.key]) })
     }
@@ -173,6 +176,13 @@ struct Rev3Program: Codable, Equatable {
         guard version == 1, Set(pots.keys) == Set(Rev3.knobs.filter(\.programmable).map(\.id)),
               Set(switches.keys) == Set(Rev3.switches.map(\.id)), pots.values.allSatisfy(\.isFinite) else { return nil }
         var result=current
+        result.spectral = spectral
+        if let spectral, spectral.blend > 0 {
+            result.expression = ExpressionParameters(enabled: true)
+            result.expression.sub = 0
+            result.expression.motion = 0
+            result.expression.pan = 0
+        }
         for item in Rev3.knobs where item.programmable { result[keyPath:item.key]=item.clamped(pots[item.id]!) }
         for item in Rev3.switches { result[keyPath:item.key]=switches[item.id]! }
         return result
@@ -205,13 +215,76 @@ extension Rev3Program {
 
 // Synthesized instrument references for judging attack, decay and sustained level.
 // Separate from user memory slots; no factory program data is installed or replaced.
+struct SpectralOscillatorSettings: Codable, Equatable {
+    var blend: Float = 1
+    var timbre: Float = 0.62
+    var modulation: Float = 0.65
+    var tilt: Float = 0.75
+    var balance: Float = 0.5
+    var diffusion: Float = 0.25
+    var flow: Float = 0.5
+    var coupling: Float = 0.42
+    var motion: Float = 0.35
+}
+
+// Synthesized instrument references for judging attack, decay and sustained level.
+// Separate from user memory slots; no factory program data is installed or replaced.
 enum InstrumentPreset: String, CaseIterable, Identifiable {
-    case piano, violin
+    case prophetRev2
+    case piano, violin, viola, cello, doubleBass, pizzicato, harp
+    case piccolo, flute, oboe, clarinet, bassoon
+    case trumpet, frenchHorn, trombone, tuba
+    case timpani, snare, triangle, glockenspiel
+
+    enum Family: CaseIterable {
+        case synthesizers, strings, woodwinds, brass, percussion, keys
+
+        var names: [String] {
+            switch self {
+            case .synthesizers: ["Synthesizers", "シンセサイザー", "合成器"]
+            case .strings: ["Strings", "弦楽器", "弦乐"]
+            case .woodwinds: ["Woodwinds", "木管楽器", "木管"]
+            case .brass: ["Brass", "金管楽器", "铜管"]
+            case .percussion: ["Percussion", "打楽器", "打击乐"]
+            case .keys: ["Keys", "鍵盤楽器", "键盘乐器"]
+            }
+        }
+    }
+
+    var family: Family {
+        switch self {
+        case .prophetRev2: .synthesizers
+        case .violin, .viola, .cello, .doubleBass, .pizzicato, .harp: .strings
+        case .piccolo, .flute, .oboe, .clarinet, .bassoon: .woodwinds
+        case .trumpet, .frenchHorn, .trombone, .tuba: .brass
+        case .timpani, .snare, .triangle, .glockenspiel: .percussion
+        case .piano: .keys
+        }
+    }
     var id: String { rawValue }
     var names: [String] {
         switch self {
+        case .prophetRev2: return ["SYNTH/05 Rev.2", "SYNTH/05 Rev.2", "SYNTH/05 Rev.2"]
         case .piano: return ["Piano", "ピアノ", "钢琴"]
         case .violin: return ["Violin", "バイオリン", "小提琴"]
+        case .viola: return ["Viola", "ヴィオラ", "中提琴"]
+        case .cello: return ["Cello", "チェロ", "大提琴"]
+        case .doubleBass: return ["Double bass", "コントラバス", "低音提琴"]
+        case .pizzicato: return ["Pizzicato strings", "ピチカート弦", "拨弦弦乐"]
+        case .harp: return ["Harp", "ハープ", "竖琴"]
+        case .piccolo: return ["Piccolo", "ピッコロ", "短笛"]
+        case .flute: return ["Flute", "フルート", "长笛"]
+        case .oboe: return ["Oboe", "オーボエ", "双簧管"]
+        case .clarinet: return ["Clarinet", "クラリネット", "单簧管"]
+        case .bassoon: return ["Bassoon", "ファゴット", "巴松管"]
+        case .trumpet: return ["Trumpet", "トランペット", "小号"]
+        case .frenchHorn: return ["French horn", "ホルン", "圆号"]
+        case .trombone: return ["Trombone", "トロンボーン", "长号"]
+        case .tuba: return ["Tuba", "チューバ", "大号"]
+        case .timpani: return ["Timpani", "ティンパニ", "定音鼓"]
+        case .snare: return ["Orchestral snare", "オーケストラ・スネア", "管弦乐小军鼓"]
+        case .triangle: return ["Triangle", "トライアングル", "三角铁"]
+        case .glockenspiel: return ["Glockenspiel", "グロッケンシュピール", "钟琴"]
         }
     }
     var program: Rev3Program {
@@ -219,6 +292,14 @@ enum InstrumentPreset: String, CaseIterable, Identifiable {
         p.oscBFineCents=0; p.noiseLevel=0; p.unisonMode=false
         p.lfoToOscA=false; p.lfoToOscB=false
         switch self {
+        case .prophetRev2:
+            // The reference Synth patch uses both saws and a partly closed filter.
+            p.oscALevel = 0.7
+            p.oscBLevel = 0.7
+            p.cutoffNorm = 0.42
+            p.resonance = 0.28
+            p.filterEnvAmount = 0.35
+            p.lfoToOscA = true
         case .piano:
             // Triangle body and a narrow upper-octave pulse give a rounded body
             // with a bright hammer-like transient. Both envelopes decay to zero.
@@ -236,9 +317,114 @@ enum InstrumentPreset: String, CaseIterable, Identifiable {
             p.envAAttack=0.09; p.envADecay=0.35; p.envASustain=0.75; p.envARelease=0.25
             p.envBAttack=0.18; p.envBDecay=0.3; p.envBSustain=0.82; p.envBRelease=0.22
             p.lfoRateHz=5; p.lfoToOscA=true; p.lfoToOscB=true
+        default:
+            p.spectral = orchestralVoice(&p)
+            p.expression.enabled = true
         }
         return Rev3Program(p)
     }
+    private func orchestralVoice(_ p: inout SynthParameters) -> SpectralOscillatorSettings {
+        var spectral = SpectralOscillatorSettings()
+        spectral.blend = 1
+        spectral.modulation = 0.16
+        spectral.diffusion = 0.08
+        spectral.coupling = 0.10
+        spectral.motion = 0.10
+        p.oscALevel = 0.8
+        p.oscBSaw = false
+        p.oscBTriangle = true
+        p.oscBLevel = 0.18
+        p.resonance = 0.08
+        p.filterEnvAmount = 0.16
+        p.envASustain = 0.2
+        p.envAAttack = 0.025
+        p.envADecay = 0.18
+        p.envBDecay = 0.22
+        p.envBSustain = 0.78
+        p.lfoToOscA = true
+        p.lfoRateHz = 5.1
+
+        switch self {
+        case .viola:
+            spectral.timbre = 0.47; spectral.tilt = 0.44
+            p.cutoffNorm = 0.49; p.envBAttack = 0.10; p.envBRelease = 0.35
+            p.oscBFineCents = 4
+        case .cello:
+            spectral.timbre = 0.43; spectral.tilt = 0.36
+            p.cutoffNorm = 0.44; p.envBAttack = 0.13; p.envBRelease = 0.43
+            p.oscBFrequency = 12; p.oscBLevel = 0.30
+        case .doubleBass:
+            spectral.timbre = 0.33; spectral.tilt = 0.23
+            p.cutoffNorm = 0.34; p.envBAttack = 0.16; p.envBRelease = 0.42
+            p.oscAFrequency = 12; p.oscBFrequency = 12; p.oscBLevel = 0.40
+        case .pizzicato, .harp:
+            spectral.timbre = self == .harp ? 0.31 : 0.52
+            p.cutoffNorm = self == .harp ? 0.56 : 0.47
+            p.envBAttack = 0.002; p.envBSustain = 0
+            p.envBDecay = self == .harp ? 1.7 : 0.46
+            p.envBRelease = self == .harp ? 0.75 : 0.16
+            p.envAAttack = 0.002; p.envASustain = 0; p.envADecay = 0.13
+            p.oscBFineCents = self == .harp ? 2 : 8
+        case .piccolo, .flute:
+            spectral.timbre = self == .piccolo ? 0.08 : 0.03
+            p.cutoffNorm = self == .piccolo ? 0.71 : 0.52
+            p.oscAFrequency = self == .piccolo ? 36 : 24
+            p.oscBFrequency = p.oscAFrequency
+            p.noiseLevel = self == .piccolo ? 0.018 : 0.03
+            p.envBAttack = self == .piccolo ? 0.035 : 0.07
+            p.envBRelease = 0.16; p.envBSustain = 0.91
+        case .oboe, .clarinet, .bassoon:
+            spectral.timbre = self == .clarinet ? 0.25 : (self == .oboe ? 0.52 : 0.38)
+            spectral.tilt = self == .oboe ? 0.86 : 0.45
+            p.cutoffNorm = self == .oboe ? 0.59 : (self == .clarinet ? 0.43 : 0.39)
+            p.resonance = self == .oboe ? 0.31 : 0.18
+            p.oscBLevel = self == .clarinet ? 0.03 : 0.18
+            p.oscAFrequency = self == .bassoon ? 12 : 24
+            p.oscBFrequency = p.oscAFrequency
+            p.envBAttack = 0.045; p.envBRelease = 0.15
+        case .trumpet, .frenchHorn, .trombone, .tuba:
+            spectral.timbre = self == .frenchHorn ? 0.39 : 0.51
+            spectral.tilt = self == .trumpet ? 0.94 : 0.63
+            p.cutoffNorm = self == .trumpet ? 0.67 : (self == .tuba ? 0.35 : 0.49)
+            p.oscAFrequency = self == .trombone || self == .tuba ? 12 : 24
+            p.oscBFrequency = p.oscAFrequency
+            p.oscBSaw = self == .trumpet || self == .trombone
+            p.oscBTriangle = !p.oscBSaw
+            p.oscBLevel = self == .tuba ? 0.35 : 0.20
+            p.filterEnvAmount = self == .trumpet ? 0.32 : 0.22
+            p.envAAttack = self == .frenchHorn ? 0.14 : 0.028
+            p.envBAttack = self == .frenchHorn ? 0.18 : (self == .tuba ? 0.10 : 0.055)
+            p.envBRelease = 0.23
+        case .timpani, .snare, .triangle, .glockenspiel:
+            p.envAAttack = 0.001; p.envBAttack = 0.001
+            p.envASustain = 0; p.envBSustain = 0
+            p.envADecay = 0.12; p.envBRelease = 0.22
+            p.lfoToOscA = false
+            switch self {
+            case .timpani:
+                spectral.timbre = 0.10; spectral.modulation = 0.37
+                p.oscAFrequency = 12; p.oscBFrequency = 12
+                p.cutoffNorm = 0.37; p.resonance = 0.23
+                p.noiseLevel = 0.045; p.envBDecay = 1.25
+            case .snare:
+                p.noiseLevel = 0.58; p.oscALevel = 0.18; p.oscBLevel = 0.05
+                spectral.timbre = 0.19; p.cutoffNorm = 0.70
+                p.envBDecay = 0.21; p.envBRelease = 0.08
+            case .triangle:
+                spectral.timbre = 0.75; spectral.modulation = 0.92; spectral.balance = 0.66
+                p.oscAFrequency = 48; p.oscBLevel = 0
+                p.cutoffNorm = 0.84; p.envBDecay = 2.7; p.envBRelease = 0.65
+            default:
+                spectral.timbre = 0.72; spectral.modulation = 0.38
+                p.oscAFrequency = 36; p.oscBFrequency = 36; p.oscBLevel = 0.32
+                p.cutoffNorm = 0.76; p.envBDecay = 1.7; p.envBRelease = 0.37
+            }
+        case .prophetRev2, .piano, .violin:
+            break
+        }
+        return spectral
+    }
+
     func applying(to current: SynthParameters) -> SynthParameters {
         var result=program.applying(to:current)!
         // Neutral performance offsets make these reference sounds repeatable.
@@ -250,7 +436,8 @@ enum InstrumentPreset: String, CaseIterable, Identifiable {
 
 // Separate from the original 46-setting program schema.
 struct ExpressionParameters: Codable, Equatable {
-    var voiceLimit: Int { enabled ? 8 : 5 }
+    static let minimumVoices = 5
+    static let maximumVoices = 16
     var enabled = false
     var sub: Float = 0.25
     var motion: Float = 0.2

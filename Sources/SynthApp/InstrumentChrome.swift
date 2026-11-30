@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 // Hallmark · reference-led instrument enclosure · native SwiftUI tokens
 // Pre-emit critique: P5 H4 E4 S5 R4 V4. Existing cyan/lime panel stays primary.
@@ -165,8 +168,8 @@ struct ProgrammerPanel: View {
                         readout
                         selectors
                         keys.frame(width:336)
-                        actions
                         VentGrille().frame(minWidth:0,maxWidth:.infinity,minHeight:32,maxHeight:32).padding(.horizontal,2)
+                        actions
                     }
                     statusLabel
                 }
@@ -185,11 +188,11 @@ struct ProgrammerPanel: View {
         ViewThatFits(in:.horizontal) {
             VStack(alignment:.leading,spacing:6) {
                 compactHeading
-                HStack(alignment:.bottom,spacing:8) { readout; selectors; keys.frame(width:336); actions }
+                HStack(alignment:.bottom,spacing:8) { readout; selectors; keys.frame(width:336); Spacer(minLength:0); actions }
             }
             VStack(alignment:.leading,spacing:6) {
                 compactHeading
-                HStack(alignment:.bottom,spacing:6) { readout; selectors; actions }
+                HStack(alignment:.bottom,spacing:6) { readout; selectors; Spacer(minLength:0); actions }
                 keys
             }
             VStack(alignment:.leading,spacing:6) {
@@ -249,23 +252,41 @@ struct ProgrammerPanel: View {
         }
     }
     private var actions: some View {
-        HStack(spacing:6) {
+        HStack(spacing: 6) {
+            Button(action: record) { Image(systemName: "record.circle").frame(width: 32, height: 32) }
+                .help(instrumentText("Save the current sound to the selected program slot",
+                                     "現在の音色を選択中のプログラム枠に保存",
+                                     "将当前音色保存到所选音色槽"))
+                .accessibilityLabel(instrumentText("Save program", "音色を保存", "保存音色"))
+            #if os(macOS)
+            PresetPullDown(recall: recall, loadPreset: loadPreset)
+                .frame(width: 32, height: 32)
+                .background {
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(LinearGradient(colors: [InstrumentFinish.metalEdge, InstrumentFinish.metal],
+                                             startPoint: .top, endPoint: .bottom))
+                }
+            #else
             Menu {
-                Button(action:recall) { Label(instrumentText("Recall saved program","保存音色を読み込む","载入已存音色"),systemImage:"arrow.down.doc") }
+                Button(action: recall) {
+                    Label(instrumentText("Recall saved program", "保存音色を読み込む", "载入已存音色"),
+                          systemImage: "arrow.down.doc")
+                }
                 if let loadPreset {
-                    Section(instrumentText("Instrument presets","楽器プリセット","乐器预设")) {
-                        ForEach(InstrumentPreset.allCases) { preset in
-                            Button(instrumentText(preset.names[0],preset.names[1],preset.names[2])) { loadPreset(preset) }
+                    ForEach(InstrumentPreset.Family.allCases, id: \.self) { family in
+                        Menu(instrumentText(family.names[0], family.names[1], family.names[2])) {
+                            ForEach(InstrumentPreset.allCases.filter { $0.family == family }) { preset in
+                                Button(instrumentText(preset.names[0], preset.names[1], preset.names[2])) {
+                                    loadPreset(preset)
+                                }
+                            }
                         }
                     }
                 }
-            } label: { Image(systemName:"arrow.down.doc").frame(width:32,height:32) }
+            } label: { Image(systemName: "arrow.down.doc").frame(width: 32, height: 32) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help(instrumentText("Recall / Piano / Violin. Bypass FX for a dry comparison.","音色読込／ピアノ／バイオリン。音源の比較時はFXをOFFにしてください。","载入／钢琴／小提琴。比较干声时请关闭效果。"))
-                .accessibilityLabel(instrumentText("Recall and instrument presets","音色読込と楽器プリセット","载入与乐器预设"))
-            Button(action:record) { Image(systemName:"record.circle").frame(width:32,height:32) }
-                .help(instrumentText("Record program","音色を保存","保存音色"))
-                .accessibilityLabel(instrumentText("Record program","音色を保存","保存音色"))
+                .accessibilityLabel(instrumentText("Recall and instrument presets", "音色読込と楽器プリセット", "载入与乐器预设"))
+            #endif
         }.buttonStyle(HardwareButtonStyle())
     }
     private var statusLabel: some View {
@@ -273,6 +294,79 @@ struct ProgrammerPanel: View {
             .foregroundStyle(InstrumentFinish.muted).fixedSize(horizontal:false,vertical:true)
     }
 }
+
+#if os(macOS)
+/// Let AppKit track the whole menu hierarchy as one native interaction.
+private struct PresetPullDown: NSViewRepresentable {
+    let recall: () -> Void
+    let loadPreset: ((InstrumentPreset) -> Void)?
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSButton {
+        let label = instrumentText("Recall and instrument presets", "音色読込と楽器プリセット", "载入与乐器预设")
+        let image = NSImage(systemSymbolName: "arrow.down.doc", accessibilityDescription: nil) ?? NSImage()
+        let button = NSButton(image: image, target: context.coordinator, action: #selector(Coordinator.showMenu(_:)))
+        button.isBordered = false
+        button.imagePosition = .imageOnly
+        button.toolTip = label
+        button.setAccessibilityLabel(label)
+
+        let menu = context.coordinator.menu
+        let recallItem = NSMenuItem(title: instrumentText("Recall saved program", "保存音色を読み込む", "载入已存音色"),
+                                    action: #selector(Coordinator.recallProgram), keyEquivalent: "")
+        recallItem.target = context.coordinator
+        menu.addItem(recallItem)
+
+        if loadPreset != nil {
+            menu.addItem(.separator())
+            for family in InstrumentPreset.Family.allCases {
+                let category = NSMenuItem(title: instrumentText(family.names[0], family.names[1], family.names[2]),
+                                          action: nil, keyEquivalent: "")
+                let submenu = NSMenu(title: category.title)
+                for preset in InstrumentPreset.allCases where preset.family == family {
+                    let item = NSMenuItem(title: instrumentText(preset.names[0], preset.names[1], preset.names[2]),
+                                          action: #selector(Coordinator.selectPreset(_:)), keyEquivalent: "")
+                    item.representedObject = preset.rawValue
+                    item.target = context.coordinator
+                    submenu.addItem(item)
+                }
+                category.submenu = submenu
+                menu.addItem(category)
+            }
+        }
+        return button
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {
+        context.coordinator.recall = recall
+        context.coordinator.loadPreset = loadPreset
+    }
+
+    final class Coordinator: NSObject {
+        let menu = NSMenu()
+
+        @objc func showMenu(_ button: NSButton) {
+            // Release the button action before entering AppKit's menu tracking loop.
+            DispatchQueue.main.async { [weak self, weak button] in
+                guard let self, let button, button.window != nil else { return }
+                let anchor = NSPoint(x: button.bounds.maxX - self.menu.size.width, y: button.bounds.minY)
+                self.menu.popUp(positioning: nil, at: anchor, in: button)
+            }
+        }
+
+        var recall: (() -> Void)?
+        var loadPreset: ((InstrumentPreset) -> Void)?
+
+        @objc func recallProgram() { recall?() }
+
+        @objc func selectPreset(_ item: NSMenuItem) {
+            guard let id = item.representedObject as? String, let preset = InstrumentPreset(rawValue: id) else { return }
+            loadPreset?(preset)
+        }
+    }
+}
+#endif
 
 private struct VentGrille: View {
     var body: some View {

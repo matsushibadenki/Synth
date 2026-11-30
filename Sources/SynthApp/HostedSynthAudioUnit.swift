@@ -1,6 +1,7 @@
 import AVFoundation
 import AudioToolbox
 import CoreMIDI
+import Darwin
 
 /// Stable AU addresses: knobs 0...25, switches 100...121, wheels 200/201.
 /// Address order is independent from parameter-tree grouping and saved programs.
@@ -80,6 +81,7 @@ final class HostedSynthAudioUnit: ProphetLikeAudioUnit {
             for address in SynthAUControls.addresses where SynthAUControls.read(address,previous) != SynthAUControls.read(address,value) {
                 SynthAUControls.write(address,SynthAUControls.read(address,value),&latest)
             }
+            if previous.spectral != value.spectral { latest.spectral = value.spectral }
             if previous.expression != value.expression { latest.expression=value.expression }
             if previous.referenceA440 != value.referenceA440 { latest.referenceA440=value.referenceA440 }
             if previous.autoTuneTrigger != value.autoTuneTrigger { latest.autoTuneTrigger &+= 1 }
@@ -189,6 +191,7 @@ final class HostedSynthAudioUnit: ProphetLikeAudioUnit {
             guard let self,let scratch=self.scratch else { return kAudioUnitErr_Uninitialized }
             guard bus==0 else { return kAudioUnitErr_InvalidElement }
             guard frames<=self.maximumFramesToRender else { return kAudioUnitErr_TooManyFramesToProcess }
+            let renderStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
             let buffers=UnsafeMutableAudioBufferListPointer(output)
             guard buffers.count==2 else { return kAudioUnitErr_FormatNotSupported }
             for c in 0..<2 {
@@ -218,6 +221,7 @@ final class HostedSynthAudioUnit: ProphetLikeAudioUnit {
             }
             self.renderParameterOverride=nil
             if self.dirty != 0,self.parameterStorage.trySet({ self.copyPending(into:&$0) }) { self.dirty=0 }
+            self.recordRenderTime(since: renderStart, frames: frames)
             return noErr
         }
     }

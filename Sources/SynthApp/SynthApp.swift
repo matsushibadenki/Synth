@@ -235,7 +235,7 @@ struct ContentView: View {
             PanelScrew()
             VStack(alignment:.leading,spacing:1) {
                 Text("SYNTH/05").font(InstrumentFinish.wordmark).tracking(1).foregroundStyle(InstrumentFinish.ink)
-                Text("REV 3 · \(parameters.expression.voiceLimit) VOICES / 2 VCO").font(InstrumentFinish.legend(8)).tracking(0.6).foregroundStyle(InstrumentFinish.muted)
+                Text("REV 2 · \(parameters.expression.enabled ? "5–16" : "5") VOICES / 2 VCO").font(InstrumentFinish.legend(8)).tracking(0.6).foregroundStyle(InstrumentFinish.muted)
             }.fixedSize()
         }
     }
@@ -247,6 +247,9 @@ struct ContentView: View {
                 .popover(isPresented:$showInfo) {
                     VStack(alignment:.leading,spacing:12) {
                         Text(instrumentText("Drag knobs and wheels vertically. Double-click to restore their initial setting. Hold keys to play.","ノブとホイールは上下にドラッグ。ダブルタップで初期値に戻ります。鍵盤を押して演奏します。","上下拖动旋钮和控制轮，双击恢复初始值，按住琴键演奏。"))
+                        Text(instrumentText("Extended adjusts polyphony between 5 and 16 voices to fit the audio buffer.",
+                                            "Extendedは音声バッファの処理負荷に応じて、同時発音数を5〜16音に調整します。",
+                                            "Extended根据音频缓冲区的处理负载，在5至16声部之间自动调整。"))
                         Text(engine.isHosted ? instrumentText("Audio Unit · MIDI and audio are managed by the host.","Audio Unit · MIDIと音声はホストが管理します。","Audio Unit · MIDI与音频由宿主管理。") : instrumentText(
                             "MIDI inputs: \(engine.midiSourceCount). All channels · Sustain CC64 · Mod CC1 · Pitch ±7 semitones. DAW destination: SYNTH/05.",
                             "MIDI入力: \(engine.midiSourceCount)。全チャンネル・サステインCC64・Mod CC1・ピッチ±7半音。DAW入力先: SYNTH/05。",

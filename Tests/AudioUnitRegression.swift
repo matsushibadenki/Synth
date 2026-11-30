@@ -66,6 +66,11 @@ private func midiEvent(_ time:Int64,_ status:UInt8,_ a:UInt8,_ b:UInt8)->AURende
         check(b.unit.effectStorage.documentSnapshot()==doc)
         b.unit.parameterTree!.parameter(withAddress:12)!.value=0.2
         check(a.unit.parameterStorage.snapshot().cutoffNorm==0.7)
+        let spectralPreset = InstrumentPreset.clarinet.applying(to: a.unit.parameterStorage.snapshot())
+        a.unit.applyUIParameters(spectralPreset)
+        b.unit.fullState = a.unit.fullState
+        check(b.unit.parameterStorage.snapshot().spectral == spectralPreset.spectral, "AU state must restore spectral presets")
+        check(b.unit.parameterStorage.snapshot().expression.enabled)
         let original=b.unit.parameterStorage.snapshot()
         b.unit.fullState=["synth05.version":1,"synth05.parameters":Data([0])]
         check(b.unit.parameterStorage.snapshot()==original,"Invalid state must be rejected without partial edits")

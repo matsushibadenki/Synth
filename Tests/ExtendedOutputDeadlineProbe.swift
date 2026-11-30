@@ -1,6 +1,8 @@
 // Opt in only: --run-muted-output --frames 64|128 --seconds 12 --report path.
 // Temporarily sets the default output device to 96 kHz and restores its prior rate/buffer.
 // Compile with the four DSP sources, -O and -parse-as-library.
+// Add -D SYNTH_TEST_HOST plus MIDIInputState.swift and HostedSynthAudioUnit.swift
+// to measure the public AU render/scheduled MIDI path with the same patch.
 import AVFoundation
 import AudioToolbox
 import Darwin
@@ -20,6 +22,8 @@ private final class Capture {
     var points: [Point]
     var count=0,total: UInt64=0,frozen=false,overflow=false
     var status: OSStatus=0,qos: UInt32=0
+    var heldSilentBlocks = 0
+    var heldNonfiniteBlocks = 0
     let target: UInt64
     init(rate: Double,duration: Double) {
         target=UInt64(rate*duration)
@@ -41,15 +45,36 @@ private func makeUnit(rate: Double) throws -> ProphetLikeAudioUnit {
     for i in 1...6 { document.nodes[i].settings.enabled=true }
     document.nodes[EffectKind.studio.rawValue].settings.mode=2
     fx.set(try document.configuration())
+    #if SYNTH_TEST_HOST
+    let unit = try HostedSynthAudioUnit(componentDescription: AudioComponentDescription(
+        componentType: kAudioUnitType_MusicDevice, componentSubType: 0x53303561,
+        componentManufacturer: 0x53793035, componentFlags: 0, componentFlagsMask: 0))
+    unit.parameterStorage.set { $0 = params.snapshot(); $0.masterVolume = 0.35 }
+    unit.effectStorage.set(try document.configuration(), document: document)
+    unit.maximumFramesToRender = 512
+    #else
     let unit=try ProphetLikeAudioUnit(componentDescription:AudioComponentDescription(
         componentType:kAudioUnitType_Generator,componentSubType:0x50723535,
         componentManufacturer:0x53796E74,componentFlags:0,componentFlagsMask:0),
         parameters: params, effects: fx)
+    #endif
     try unit.outputBusses[0].setFormat(AVAudioFormat(standardFormatWithSampleRate:rate,channels:2)!)
     try unit.allocateRenderResources()
-    for note in 48..<56 { unit.noteOn(note,velocity:0.8) }
+    for note in 48..<64 { sendNote(note, on: true, to: unit) }
     return unit
 }
+private func sendNote(_ note: Int, on: Bool, to unit: ProphetLikeAudioUnit) {
+    #if SYNTH_TEST_HOST
+    let bytes: [UInt8] = [on ? 0x90 : 0x80, UInt8(note), on ? 102 : 0]
+    bytes.withUnsafeBufferPointer {
+        unit.scheduleMIDIEventBlock!(AUEventSampleTimeImmediate, 0, 3, $0.baseAddress!)
+    }
+    #else
+    if on { unit.noteOn(note, velocity: 0.8) }
+    else { unit.noteOff(note) }
+    #endif
+}
+
 private func summary(_ all: [Point],rate: Double,qos: UInt32) -> [String:Any] {
     let points=Array(all.dropFirst(20));precondition(!points.isEmpty)
     func percentile(_ values:[Double],_ fraction:Double)->Double {
@@ -101,19 +126,49 @@ private func writeProperty<T>(_ device:AudioObjectID,_ selector:AudioObjectPrope
         }
         try writeProperty(deviceID,kAudioDevicePropertyNominalSampleRate,96000.0)
         try writeProperty(deviceID,kAudioDevicePropertyBufferFrameSize,requestedFrames)
-        Thread.sleep(forTimeInterval:0.3)
-        var actualFrames:UInt32=0
-        try readProperty(deviceID,kAudioDevicePropertyBufferFrameSize,&actualFrames)
+        var actualFrames: UInt32 = 0
+        var actualRate: Double = 0
+        let formatDeadline = Date().addingTimeInterval(3)
+        repeat {
+            Thread.sleep(forTimeInterval: 0.05)
+            try readProperty(deviceID, kAudioDevicePropertyBufferFrameSize, &actualFrames)
+            try readProperty(deviceID, kAudioDevicePropertyNominalSampleRate, &actualRate)
+        } while (actualFrames != requestedFrames || abs(actualRate - 96000) >= 1) && Date() < formatDeadline
         let engine=AVAudioEngine(),rate=engine.outputNode.inputFormat(forBus:0).sampleRate
         guard actualFrames==requestedFrames,abs(rate-96000)<1 else { throw NSError(domain:"Probe device format mismatch",code:2) }
         precondition(rate>0)
         let unit=try makeUnit(rate:rate),capture=Capture(rate:rate,duration:duration)
-        let render=unit.internalRenderBlock
+        #if SYNTH_TEST_HOST
+        let render = unit.renderBlock
+        let pathName = "public Audio Unit render and scheduled MIDI"
+        #else
+        let render = unit.internalRenderBlock
+        let pathName = "standalone DSP"
+        #endif
         let source=AVAudioSourceNode(format:unit.outputBusses[0].format) { silent,timestamp,frames,buffers in
             var flags=AudioUnitRenderActionFlags(),time=timestamp.pointee
             let start=seconds(CLOCK_UPTIME_RAW),cpuStart=seconds(CLOCK_THREAD_CPUTIME_ID)
-            let status=render(&flags,&time,frames,0,buffers,nil,nil)
+            #if SYNTH_TEST_HOST
+            let status = render(&flags, &time, frames, 0, buffers, nil)
+            #else
+            let status = render(&flags, &time, frames, 0, buffers, nil, nil)
+            #endif
             let cpu=seconds(CLOCK_THREAD_CPUTIME_ID)-cpuStart,wall=seconds(CLOCK_UPTIME_RAW)-start
+            #if SYNTH_TEST_HOST
+            // Ignore startup and leave margin before note-off on the control thread.
+            if status == noErr, capture.count >= 100, capture.total < capture.target / 2 - UInt64(rate / 4) {
+                let output = UnsafeMutableAudioBufferListPointer(buffers)
+                if let samples = output[0].mData?.assumingMemoryBound(to: Float.self) {
+                    var peak: Float = 0
+                    for index in 0..<Int(frames) {
+                        let value = samples[index]
+                        if !value.isFinite { capture.heldNonfiniteBlocks += 1; break }
+                        peak = max(peak, abs(value))
+                    }
+                    if peak < 0.000001 { capture.heldSilentBlocks += 1 }
+                }
+            }
+            #endif
             silent.pointee=true
             if !capture.frozen {
                 capture.status=status == noErr ? capture.status:status
@@ -131,16 +186,22 @@ private func writeProperty<T>(_ device:AudioObjectID,_ selector:AudioObjectPrope
         engine.prepare();try engine.start()
         print("Capturing muted output: \(Int(rate)) Hz, \(duration) seconds")
         Thread.sleep(forTimeInterval:duration*0.5)
-        for note in 48..<56 { unit.noteOff(note) }
+        for note in 48..<64 { sendNote(note, on: false, to: unit) }
         let completed=capture.done.wait(timeout:.now()+duration+15) == .success
         engine.stop();unit.deallocateRenderResources()
         guard completed && !capture.overflow && capture.status==noErr else { throw NSError(domain:"Probe render failed",code:Int(capture.status)) }
         let device=Array(capture.points.prefix(capture.count))
         let measured=Array(device.dropFirst(20))
-        let gaps=zip(measured,measured.dropFirst()).filter { abs($1.sampleTime-$0.sampleTime-Double($0.frames))>0.5 }.count
-        let report:[String:Any]=["sample_rate":rate,"requested_frames":requestedFrames,"requested_seconds":duration,"muted":true,
-            "device":summary(device,rate:rate,qos:capture.qos),"timestamp_gaps":gaps,
-            "scope":"Extended eight voices, eight-second releases, Sync/Poly-Mod, high resonance, ladder and all FX. Note-off halfway through capture. Measures core callback, excluding downstream mixer/driver. Muted DSP/FX still run; no audible-dropout claim. Device rate and buffer restored on completion/errors."]
+        let offsets = zip(measured, measured.dropFirst()).map { $1.sampleTime - $0.sampleTime - Double($0.frames) }
+        let gaps = offsets.filter { abs($0) > 0.5 }
+        let gapHistogram = Dictionary(grouping: gaps, by: { String(Int($0.rounded())) }).mapValues(\.count)
+        var report:[String:Any]=["sample_rate":rate,"requested_frames":requestedFrames,"requested_seconds":duration,"muted":true,
+            "device":summary(device,rate:rate,qos:capture.qos),"timestamp_gaps":gaps.count,"timestamp_offset_histogram":gapHistogram,"render_path":pathName,
+            "scope":"Extended adaptive polyphony with sixteen requested notes, eight-second releases, Sync/Poly-Mod, high resonance, ladder and all FX. Note-off halfway through capture. Measures core callback, excluding downstream mixer/driver. Muted DSP/FX still run; no audible-dropout claim. Device rate and buffer restored on completion/errors."]
+        #if SYNTH_TEST_HOST
+        report["held_silent_blocks"] = capture.heldSilentBlocks
+        report["held_nonfinite_blocks"] = capture.heldNonfiniteBlocks
+        #endif
         try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:URL(fileURLWithPath:path))
         print("Report: \(path)")
     }

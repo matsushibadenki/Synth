@@ -5,15 +5,34 @@ func checkInstrumentPresets() throws {
     current.masterVolume=0.37; current.masterTuneSemitones=0.2
     current.modWheel=0.8; current.pitchWheel=0.7; current.referenceA440=true
     current.autoTuneTrigger=9
+    var rendered = Set<[Float]>()
     for preset in InstrumentPreset.allCases {
         let restored=try JSONDecoder().decode(Rev3Program.self,from:JSONEncoder().encode(preset.program))
         precondition(restored == preset.program)
         let p=preset.applying(to:current)
         precondition(p.masterVolume == current.masterVolume && p.masterTuneSemitones == current.masterTuneSemitones)
         precondition(p.modWheel == 0 && p.pitchWheel == 0 && !p.referenceA440 && p.autoTuneTrigger == 9)
-        precondition(p.oscBFineCents == 0 && p.noiseLevel == 0 && !p.unisonMode)
+        precondition(!p.unisonMode)
+        let usesSpectral = ![InstrumentPreset.prophetRev2, .piano, .violin].contains(preset)
+        precondition((p.spectral != nil) == usesSpectral)
+        precondition((restored.applying(to: SynthParameters())?.spectral != nil) == usesSpectral)
+        let probe = try AudioProbe(p)
+        probe.unit.noteOn(60, velocity: 0.8)
+        let samples = probe.samples(24)
+        precondition(rms(samples) > 0.0001, "\(preset) must produce an audible signal")
+        precondition(rendered.insert(Array(samples.suffix(256))).inserted, "\(preset) must have a distinct waveform")
         precondition(preset.program.pots.count == 24 && preset.program.switches.count == 22)
     }
+    precondition(rendered.count == 21)
+    var classic = InstrumentPreset.clarinet.applying(to: SynthParameters())
+    classic.expression.enabled = false
+    precondition(Rev3Program(classic).spectral == nil, "Save the audible Classic patch while the spectral branch is bypassed")
+    let classicProbe = try AudioProbe(classic)
+    classic.spectral = nil
+    let bypassProbe = try AudioProbe(classic)
+    classicProbe.unit.noteOn(60, velocity: 1)
+    bypassProbe.unit.noteOn(60, velocity: 1)
+    precondition(classicProbe.samples(12) == bypassProbe.samples(12), "Classic must bypass the spectral branch")
     let piano=try AudioProbe(InstrumentPreset.piano.applying(to:SynthParameters()))
     piano.unit.noteOn(60,velocity:1)
     let attack=rms(piano.samples(12))

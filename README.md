@@ -4,16 +4,34 @@
 <img src="docs/images/synth-image2.png">
 <img src="docs/images/synth-image3.png">
 
-SwiftUI / Metal / AUAudioUnitによる減算合成シンセです。Classicは5音、Extendedは8音に対応します。参考画像のシアン／黄緑、金属キャップ付きノブ、黒い筐体を維持し、音色パラメーターをオリジナルRev3に統一しています。
-The SwiftUI / Metal synthesizer supports five voices in Classic and eight in Extended. The hardware panel uses the original Rev3 voice controls and cyan/lime color scheme.
-基于SwiftUI / Metal的减法合成器，Classic模式支持五声部，Extended模式支持八声部，采用原版Rev3音色参数及参考图的青色／黄绿色设计。
+SwiftUI / Metal / AUAudioUnitによる減算合成シンセです。Rev.2を参考にしたフィルターとフィルターエンベロープを備え、Classicは5音、ExtendedはCPU負荷に応じて5〜16音に対応します。
+A SwiftUI / Metal / AUAudioUnit subtractive synthesizer with Rev.2-inspired filtering and filter envelope response. Classic has five voices. Extended adapts between five and sixteen voices based on render load.
+基于 SwiftUI / Metal / AUAudioUnit 的减法合成器，滤波器与滤波包络参考 Rev.2。Classic 固定为五声部，Extended 根据渲染负载在五至十六声部之间自动调整。
 
-## 現在のROADMAP / Current roadmap / 当前路线图（2026-11-28）
+## 現在のROADMAP / Current roadmap / 当前路线图（2026-11-30）
 
 次の優先順位はこの節を参照してください。下の各節には実装履歴と測定条件を残しています。
 Use this section for current priorities; subsequent milestones retain implementation history and measurement conditions.
 当前优先级见本节，后续阶段保留实现历史与测量条件。
 
+- 🟢 [Done] Spectral-Dynamics-SynthesisのStudioから21音色を移植。音色管理の読込メニューから楽器別に選択できる。18音色は移植したOSC Aのスペクトル合成を使用し、Extendedで演奏する。音色メモリとAUv3の保存状態はスペクトル設定を保持し、既存の24ノブ・22スイッチの音色も読み込める。
+  Ported all 21 Studio presets from Spectral-Dynamics-Synthesis. The programmer’s recall menu groups them by instrument family. Eighteen use the ported spectral OSC A in Extended mode. Program memory and AUv3 state preserve spectral settings and load existing 24-knob, 22-switch programs.
+  从 Spectral-Dynamics-Synthesis 的 Studio 移植全部 21 个预设，在音色管理的载入菜单中按乐器类别选择。18 个音色在 Extended 模式下使用移植的 OSC A 频谱合成。音色记忆和 AUv3 状态保存频谱设置，并兼容原有 24 旋钮、22 开关音色。
+- 🟢 [Done] Rev.2を参考にした4段ローパスとフィルターEGを導入。共振時の低域減衰を緩和し、アタック時間を保ったまま立ち上がりを直線に近づけた。Extendedでは実際のレンダー時間をバッファ期限と比較して上限を5〜16音で調整。オフラインとして指定されたレンダーは16音。
+  The Rev.2-inspired four-pole filter retains more bass at resonance. The filter envelope has a more linear attack with the same timing. Extended adapts its 5–16 voice limit to the buffer deadline, with 16 voices available during declared offline rendering.
+  参考 Rev.2 的四极低通滤波器减轻了共振时的低频衰减。滤波包络在保持起音时长的同时更接近线性。Extended 根据缓冲区处理期限将上限调整在五至十六声部，标记为离线渲染时可用十六声部。
+  Macの96 kHz無音出力試験では、16鍵を入力し、長いリリース、Sync／Poly-Mod、高共振、Ladder、全FXを併用。64／128フレームで各8秒を計測し、計17,960回の音源コールバックで期限超過とサンプル時刻の欠落はともに0回。別のオフライン試験では96 kHz・64フレームで自動上限は5音、16音固定では1,004ブロックすべてが期限超過した。
+  In muted 96 kHz Mac output tests with 16 requested notes, long releases, Sync/Poly-Mod, high resonance, Ladder and all FX, eight seconds each at 64 and 128 frames yielded zero synth callback deadline misses and zero timestamp gaps across 17,960 callbacks. In the separate offline 96 kHz/64-frame test, the adaptive cap stayed at five and the forced-16 run exceeded the deadline in all 1,004 measured blocks.
+  Mac 以 96 kHz 静音输出，输入十六键并启用长释音、Sync／Poly-Mod、高共振、Ladder 及全部效果。64 与 128 帧各测八秒，共 17,960 次音源回调，超时和采样时间戳缺口均为零。另一次 96 kHz／64 帧离线测试中，自适应上限为五声部，固定十六声部的 1,004 个测量块全部超时。
+- 🟢 [Done] SynthMania公開のRev.2実機「52 Noise Sweep」を解析。1・2・4・6秒付近の200 ms窓、150 Hz〜8 kHzでカットオフ・帰還量・レベルを個別に合わせると、現行の4段フィルターの小信号モデルと実測帯域レベルの平均絶対差は0.64〜1.59 dB。[実機デモ](https://synthmania.com/2023/09/15/sequential-circuits-prophet-5-rev-2/)
+  Analyzed SynthMania’s Rev.2 hardware recording “52 Noise Sweep.” For four 200 ms windows, the current four-pole small-signal model fitted the recorded band levels with a mean absolute error of 0.64–1.59 dB after fitting cutoff, feedback and level separately in each window.
+  分析 SynthMania 公开的 Rev.2 实机录音“52 Noise Sweep”。在四段 200 毫秒窗口分别拟合截止频率、反馈和电平后，现有四极小信号模型的频带电平平均绝对误差为 0.64–1.59 dB。
+- 🟢 [Done] Logic Pro 13で識別子のみ変更した現行AUv3を使用。48 kHz・I/O 64／128フレーム、Extended、16鍵を8秒保持するリアルタイムバウンスを実施。開始・末尾各250 msを除き、それぞれ5,625／2,812区間を測定し、無音区間は0。LogicのI/O設定は試験後に元の128フレームへ復元。別の96 kHz高負荷試験ではAudio Unit公開レンダーAPIで16鍵、長いリリース、Sync／Poly-Mod、高共振、Ladder、全FXを使用。最終試行で64フレームは14,980回中208回、128フレームは7,480回中4回が期限超過し、ホストサンプル時刻はそれぞれ680回、24回欠落。保持中の無音・非有限出力ブロックは0回。
+  Logic Pro 13 real-time bounce at 48 kHz and 64/128-frame I/O with the current AUv3 DSP in Extended mode produced no silent windows in the central 7.5 seconds of a 16-note MIDI chord (5,625/2,812 windows). In a separate 96 kHz stress test using the public AU render API, the final 64/128-frame trials had 208/4 deadline misses and 680/24 host timestamp gaps. No rendered block during the held chord was silent or non-finite.
+  Logic Pro 13 使用当前 AUv3 DSP，在 Extended、48 kHz、64／128 帧 I/O 下实时导出十六键和弦，中间 7.5 秒的 5,625／2,812 个窗口均无静音。另用公开 AU 渲染 API 进行 96 kHz 压力测试，64／128 帧最终分别超时 208／4 次，宿主时间戳缺口 680／24 次。按键期间未出现静音或非有限采样缓冲区。
+- ⭕️ [Pending] ノブ位置と押鍵・離鍵時刻が分かるRev.2の単音ライン録音による飽和・EGの校正。96 kHz高負荷時の欠落の原因切り分け、iPhone長時間試験。
+  Rev.2 saturation and envelope calibration requires direct single-note recordings with documented settings and gate timing. Diagnosis of the 96 kHz stress gaps, and long iPhone validation are pending.
+  Rev.2 饱和与包络校准需要注明旋钮设置及按键时刻的单音线路录音。96 kHz 压力测试的缺口诊断和 iPhone 长时间测试待完成。
 - 🟢 [Done] 各音源が音色とFXの状態を所有し、レンダー資源の確保時にレート依存係数とFXバッファを準備。FXのプレビューと取り消しは検証済みの接続順を再利用。MacとiOSで鍵盤の当たり判定を共通化し、スタンドアロンでは画面鍵盤とMIDIが同じ音を押しても声部を二重に消費しないよう修正。
   Each instrument owns its patch and FX state. Render allocation prepares rate-dependent coefficients and FX buffers. FX previews and undo reuse validated routing. Mac and iOS share piano hit testing, and overlapping screen and MIDI presses in the standalone app share a voice.
   每个音源独立持有音色与效果状态，在分配渲染资源时准备与采样率相关的系数和效果缓冲区。效果预览与撤销复用已验证的路由。Mac与iOS共用琴键命中判定，独立应用中屏幕琴键与MIDI同时按下同音时共用声部。
