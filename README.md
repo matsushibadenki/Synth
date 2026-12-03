@@ -8,12 +8,22 @@ SwiftUI / Metal / AUAudioUnitによる減算合成シンセです。Rev.2を参�
 A SwiftUI / Metal / AUAudioUnit subtractive synthesizer with Rev.2-inspired filtering and filter envelope response. Classic has five voices. Extended adapts between five and sixteen voices based on render load.
 基于 SwiftUI / Metal / AUAudioUnit 的减法合成器，滤波器与滤波包络参考 Rev.2。Classic 固定为五声部，Extended 根据渲染负载在五至十六声部之间自动调整。
 
-## 現在のROADMAP / Current roadmap / 当前路线图（2026-11-30）
+## サンプルオシレーター / Sample oscillator / 采样振荡器
+
+- SYNTH画面のフォルダーボタンで音声を選ぶか、サンプルオシレーターにファイルをドロップします。波形を見ながら開始・終了と音量を調整し、原音を鳴らすMIDIキーを合わせてください。ループ、逆再生、ループ境界のクロスフェードを切り替えられます。音声と編集設定はプログラムとAUv3の状態に保存されます。
+- Open audio with the folder button on the SYNTH tab or drop a file onto the sample oscillator. Set the trim points, level and root MIDI key. Switch between one-shot and loop playback, reverse the region, or crossfade the loop boundary. Program memory and AUv3 state include the audio and edits.
+- 在 SYNTH 页点击文件夹按钮或将音频拖入采样振荡器。对照波形设置起点、终点、音量及原音 MIDI 键，可切换单次播放、循环、倒放及循环交叉淡化。音色存储和 AUv3 状态均保存音频及编辑设置。
+
+
+## 現在のROADMAP / Current roadmap / 当前路线图（2026-12-03）
 
 次の優先順位はこの節を参照してください。下の各節には実装履歴と測定条件を残しています。
 Use this section for current priorities; subsequent milestones retain implementation history and measurement conditions.
 当前优先级见本节，后续阶段保留实现历史与测量条件。
 
+- 🟢 [Done] Anime.js 5.0.0の曲線をタブ遷移、音色管理の開閉、FX切替、ボタンとパッチノードの反応に使用。アプリとAUv3に同梱し、視差効果を減らす設定に対応。
+  Anime.js 5.0.0 curves drive workspace transitions, the programmer, FX selection, and button and patch node feedback. The app and AUv3 bundle the engine and respect Reduce Motion.
+  选项卡、音色管理、效果切换、按钮与路由节点反馈使用 Anime.js 5.0.0 曲线。应用与 AUv3 内置该引擎，并遵循“减弱动态效果”设置。
 - 🟢 [Done] Spectral-Dynamics-SynthesisのStudioから21音色を移植。音色管理の読込メニューから楽器別に選択できる。18音色は移植したOSC Aのスペクトル合成を使用し、Extendedで演奏する。音色メモリとAUv3の保存状態はスペクトル設定を保持し、既存の24ノブ・22スイッチの音色も読み込める。
   Ported all 21 Studio presets from Spectral-Dynamics-Synthesis. The programmer’s recall menu groups them by instrument family. Eighteen use the ported spectral OSC A in Extended mode. Program memory and AUv3 state preserve spectral settings and load existing 24-knob, 22-switch programs.
   从 Spectral-Dynamics-Synthesis 的 Studio 移植全部 21 个预设，在音色管理的载入菜单中按乐器类别选择。18 个音色在 Extended 模式下使用移植的 OSC A 频谱合成。音色记忆和 AUv3 状态保存频谱设置，并兼容原有 24 旋钮、22 开关音色。
@@ -95,6 +105,27 @@ Use this section for current priorities; subsequent milestones retain implementa
 - ⭕️ [Pending] iPhone実機の操作／負荷／音切れと、実機録音に基づく音色校正。
   Physical iPhone interaction/load/dropout and hardware-recording sound calibration.
   iPhone实机交互／负载／断音及硬件录音音色校准。
+
+### 音質改善 / Sound quality / 音质改进（2026-12-01）
+
+- 🟠 [Next] **高音の Sync と PWM**。ノコギリ波のハードシンクと狭いパルス幅のスイープを別々に録り、金属的な折り返しが最も目立つ音域を特定する。既存の補正と改良候補を44.1／48／96 kHzで比較し、折り返し成分のレベル、意図した倍音の強さ、64フレームでの期限超過を記録する。音量をそろえたリード音で試聴する。
+  **Upper-register sync and PWM.** Sweep sawtooth hard sync and narrow pulse widths separately. Compare the current and candidate corrections at 44.1/48/96 kHz for alias level, intended harmonic levels and missed 64-frame deadlines. Audition level-matched lead patches.
+  **高音区同步与脉宽调制。** 分别扫描锯齿波硬同步和窄脉宽，对比现有与候选校正。在 44.1／48／96 kHz 下记录混叠、目标谐波电平及 64 帧缓冲超时次数，并对主奏音色做等响度试听。
+  現行の深いPWMを64倍レートの参照波形と比較した回帰試験では、Syncオンのスペクトル誤差が 6.74×10⁻⁴、オフが 2.96×10⁻⁵。次の補正候補は誤差の大きいSync併用時から評価する。
+  Against a 64× reference, the existing deep-PWM test measured spectral error of 6.74×10⁻⁴ with sync and 2.96×10⁻⁵ without it. Prioritize the synchronized case for the next correction trial.
+  当前深度 PWM 回归测试以 64 倍采样率为参考，开启同步时的频谱误差为 6.74×10⁻⁴，关闭时为 2.96×10⁻⁵。下一轮优先评估同步开启时的校正方案。
+- 🟢 [Done] **サンプルの移調**。両製品のサンプル再生に16タップの窓付きsinc補間を導入。再生速度に合わせて帯域を調整し、トリム外の音を読み込まずに正再生・逆再生・ループの継ぎ目を補間する。3・9・15 kHzを混ぜた同一素材を原音・+12・+24半音で比較。内部384 kHzで生成して同じフィルターで48 kHzに戻した参照音に対するRMS誤差は、線形補間の −23.0／−32.2／−52.9 dBFS から −82.9／−85.3／−90.2 dBFS に低下（正逆とも、丸め値）。
+  **Sample transposition.** Both readers use a 16-tap windowed sinc with a speed-dependent cutoff and trim-aware edges. For the same 3/9/15 kHz mixture at root/+12/+24 semitones, RMS error against an analytic 384 kHz reference through the same 48 kHz decimator fell from −23.0/−32.2/−52.9 to about −82.9/−85.3/−90.2 dBFS in both directions.
+  **采样移调。** 两款产品均使用 16 抽头加窗 sinc 插值，按播放速度调整带宽，边界仅使用裁剪范围内的采样。用同一段 3、9、15 kHz 混合音，以原调、升 12 和 24 半音播放，与经相同滤波降至 48 kHz 的 384 kHz 解析参考信号比较。正反向均方根误差均从 −23.0／−32.2／−52.9 降至约 −82.9／−85.3／−90.2 dBFS。
+- 🟢 [Done] **サンプル演奏の64フレーム負荷**。16タップ補間の積を4レーンにまとめて加算し、位相・帯域が表の値と一致する場合の補間と、短いループの境界でタップごとに行っていた剰余演算を省いた。グライド無効時の音程設定はレンダー区間に1回、Poly-Mod用のOSC B波形計算は変調量がある時だけ行う。Macの48 kHz実出力でサンプル・Sync・幅5%のパルスを重ねた5音和音を保持し、DSP通過後にミュート。各5秒の新旧比較を順序を反転して2回実施した。64フレームのCPU時間の95パーセンタイルは 676→650 µs、589→566 µs。新旧各7,460ブロックで処理期限超過・サンプル時刻欠落とも0。従来のオフライン測定（線形補間→16タップ導入直後、各750ブロック×2）では、中央値697〜715→815〜856 µs、期限超過128／246→211／234回だった。実出力との単純比較はできない。
+  **64-frame sample playback.** Parallelized the 16-tap reduction, skipped redundant table blends and removed per-tap modulo at wraparound. Fixed pitch is prepared once per render segment and the OSC B modulation-source waveform is evaluated only when its amount is nonzero. On Mac hardware output at 48 kHz, a sustained five-note sample chord with sync and 5% pulse width was muted after DSP. In two five-second comparisons with reversed run order, p95 CPU time went from 676 to 650 µs and 589 to 566 µs. Neither version missed a deadline or sample timestamp in 7,460 measured blocks each. The earlier offline comparison (linear reader versus initial sinc reader, two 750-block trials) had medians of 697–715 versus 815–856 µs and 128/246 versus 211/234 misses. Load and scheduling differed from hardware output.
+  **64 帧采样播放。** 并行计算 16 抽头乘积和，跳过精确命中相位或带宽时的插值，循环边界也无需逐抽头取模。关闭滑音时每个渲染段只设置一次音高，仅在调制量非零时计算用作调制源的 OSC B 波形。Mac 以 48 kHz 实际输出持续五音采样和弦，开启同步及 5% 脉宽，在 DSP 后静音。两轮各 5 秒，第二轮交换新旧版本的顺序。每块 CPU 耗时的第 95 百分位分别从 676 降至 650 µs、从 589 降至 566 µs。每版各测 7,460 块，均无超时或时间戳缺口。先前离线对比线性插值与初版 sinc 插值时，每版各测两轮 750 块，中位数为 697–715 与 815–856 µs，分别超时 128／246 与 211／234 次；其负载和调度条件与实际输出不同。
+  新旧のサンプル読み出しを、2〜800フレームの5種類のトリム長、正逆、単発／ループ、クロスフェード設定、変化するピッチで比較。163,840サンプルすべてで読み出し位置が一致し、振幅差は最大 2.99×10⁻⁷ 未満。
+  Compared 163,840 reader outputs across five trim lengths (2–800 frames), both directions, one-shot/loop, crossfade settings and changing pitch. Every read position matched and the maximum absolute sample difference was below 2.99×10⁻⁷.
+  用 5 种裁剪长度（2–800 帧）、正反向、单次／循环、交叉淡化开关和变化的音高对比新旧读取器。163,840 次采样的读取位置全部一致，最大绝对振幅差低于 2.99×10⁻⁷。
+- 🔴 [Later] **5声の和音のうねり**。各ボイスに固定の微小な調律差を与え、既存のゆっくりした振幅変動と組み合わせる案を試す。持続和音のうなりを聴き比べ、単音を繰り返したときの音程偏差をセントで記録する。変化量ゼロでは既存のClassicとExtendedの基準レンダーに一致することを条件とする。
+  **Five-voice chord movement.** Try a small, fixed tuning offset per voice alongside the existing slow amplitude variation. Audition sustained chords and measure repeated-note pitch deviations in cents. At zero variation, require matching Classic and Extended reference renders.
+  **五声部和弦的拍频。** 尝试在现有缓慢振幅变化上叠加各声部固定的微小调音偏差。试听持续和弦的拍频，以音分记录重复单音的音高偏差。偏差设为零时，Classic 和 Extended 的输出须分别与原参考一致。
 
 ## Audio Unit / オーディオユニット / 音频单元
 
@@ -248,10 +279,10 @@ Xcodeで`Package.swift`を開いて実行します。 / Open `Package.swift` in 
 
 ```sh
 CLANG_MODULE_CACHE_PATH=/tmp/synth-clang-cache SWIFTPM_MODULECACHE_OVERRIDE=/tmp/synth-swift-cache swift build --disable-sandbox
-cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/ProphetCore.swift Tests/Rev3Regression.swift Tests/AudioRegression.swift Tests/AnalogRegression.swift > /tmp/synth-regression.swift
+cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/SampleLoop.swift Sources/SynthApp/AnalogOscillatorShape.swift Sources/SynthApp/ProphetCore.swift Tests/Rev3Regression.swift Tests/AudioRegression.swift Tests/AnalogRegression.swift > /tmp/synth-regression.swift
 swiftc -O -module-cache-path /tmp/synth-clang-cache /tmp/synth-regression.swift -o /tmp/synth-regression
 /tmp/synth-regression
-cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/MetalPanelRenderer.swift Tests/MetalPanelRegression.swift > /tmp/synth-metal-check.swift
+cat Sources/SynthApp/SampleLoop.swift Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/MetalPanelRenderer.swift Tests/MetalPanelRegression.swift > /tmp/synth-metal-check.swift
 swiftc -module-cache-path /tmp/synth-clang-cache /tmp/synth-metal-check.swift -o /tmp/synth-metal-check
 /tmp/synth-metal-check
 ```
@@ -267,14 +298,14 @@ CLANG_MODULE_CACHE_PATH=/tmp/synth-clang-cache SWIFTPM_MODULECACHE_OVERRIDE=/tmp
 
 試聴ファイルの再生成 / Regenerate the demo / 重新生成试听：
 ```sh
-cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/ProphetCore.swift Tests/Rev3Regression.swift Tests/AnalogDemo.swift > /tmp/synth-analog-demo.swift
+cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/SampleLoop.swift Sources/SynthApp/AnalogOscillatorShape.swift Sources/SynthApp/ProphetCore.swift Tests/Rev3Regression.swift Tests/AnalogDemo.swift > /tmp/synth-analog-demo.swift
 swiftc -O -module-cache-path /tmp/synth-clang-cache /tmp/synth-analog-demo.swift -o /tmp/synth-analog-demo
 /tmp/synth-analog-demo /tmp/rev3-analog-demo.wav
 ```
 
 音切れ対策の回帰検証 / Realtime regression / 实时回归验证：
 ```sh
-cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/ProphetCore.swift Tests/Rev3Regression.swift Tests/RealtimeRegression.swift > /tmp/synth-realtime-regression.swift
+cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/SampleLoop.swift Sources/SynthApp/AnalogOscillatorShape.swift Sources/SynthApp/ProphetCore.swift Tests/Rev3Regression.swift Tests/RealtimeRegression.swift > /tmp/synth-realtime-regression.swift
 swiftc -Onone -g -O -module-cache-path /tmp/synth-clang-cache /tmp/synth-realtime-regression.swift -o /tmp/synth-realtime-regression
 /tmp/synth-realtime-regression
 ```
@@ -316,7 +347,7 @@ FX settings/routing/placement save separately from Rev3 programs. Loops live onl
 cat Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Tests/EffectsRegression.swift > /tmp/synth-effects-tests.swift
 swiftc -O -parse-as-library -module-cache-path /tmp/synth-clang-cache /tmp/synth-effects-tests.swift -o /tmp/synth-effects-tests
 /tmp/synth-effects-tests
-cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/ProphetCore.swift Tests/EffectsIntegration.swift > /tmp/synth-fx-integration.swift
+cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/SampleLoop.swift Sources/SynthApp/AnalogOscillatorShape.swift Sources/SynthApp/ProphetCore.swift Tests/EffectsIntegration.swift > /tmp/synth-fx-integration.swift
 swiftc -O -parse-as-library -module-cache-path /tmp/synth-clang-cache /tmp/synth-fx-integration.swift -o /tmp/synth-fx-integration
 /tmp/synth-fx-integration
 cat Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsController.swift Tests/EffectsControllerRegression.swift > /tmp/synth-fx-host.swift
@@ -338,7 +369,7 @@ Verified modes/tails/stereo/feedback/looper at three sample rates, graph contrac
 
 楽器プリセット検証・試聴の生成 / Instrument preset checks and demos / 乐器预设验证与试听：
 ```sh
-cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/ProphetCore.swift Tests/Rev3Regression.swift Tests/InstrumentPresetsRegression.swift > /tmp/synth-instrument-presets.swift
+cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/SampleLoop.swift Sources/SynthApp/AnalogOscillatorShape.swift Sources/SynthApp/ProphetCore.swift Tests/Rev3Regression.swift Tests/InstrumentPresetsRegression.swift > /tmp/synth-instrument-presets.swift
 swiftc -O -module-cache-path /tmp/synth-clang-cache /tmp/synth-instrument-presets.swift -o /tmp/synth-instrument-presets
 /tmp/synth-instrument-presets Previews
 ```
@@ -358,7 +389,7 @@ New panel layout, interaction, load and listening checks on physical iPhones rem
 iPhone实机新面板布局、交互、性能与听感验证待完成。
 
 ```sh
-cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/ProphetCore.swift Tests/Rev3Regression.swift Tests/ExpressionRegression.swift > /tmp/synth-expression-test.swift
+cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/SampleLoop.swift Sources/SynthApp/AnalogOscillatorShape.swift Sources/SynthApp/ProphetCore.swift Tests/Rev3Regression.swift Tests/ExpressionRegression.swift > /tmp/synth-expression-test.swift
 swiftc -O -module-cache-path /tmp/synth-clang-cache /tmp/synth-expression-test.swift -o /tmp/synth-expression-test
 /tmp/synth-expression-test
 ```
@@ -450,7 +481,7 @@ Physical iPhone dropout, interaction, CPU/GPU load and listening checks remain p
 iPhone实机断音、交互、CPU／GPU负载与听感待验证。
 
 ```sh
-cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/ProphetCore.swift Tests/ModulationQualityRegression.swift > /tmp/synth-modulation-quality.swift
+cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/SampleLoop.swift Sources/SynthApp/AnalogOscillatorShape.swift Sources/SynthApp/ProphetCore.swift Tests/ModulationQualityRegression.swift > /tmp/synth-modulation-quality.swift
 swiftc -O -module-cache-path /tmp/synth-clang-cache /tmp/synth-modulation-quality.swift -o /tmp/synth-modulation-quality
 /tmp/synth-modulation-quality
 ```
@@ -488,7 +519,7 @@ Matched hardware recordings, listening comparison and physical iPhone load valid
 参考 / Reference / 参考： [Rev3 technical manual, mixer/filter/amplifier sections](https://www.synfo.nl/servicemanuals/Sequential/SEQUENTIAL_PROPHET-5-REV3_SERVICE_MANUAL.pdf), [CEM3320 datasheet](https://akizukidenshi.com/goodsaffix/CEM3320.pdf)。
 
 ```sh
-cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/ProphetCore.swift Tests/FilterColorRegression.swift > /tmp/synth-filter-color.swift
+cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/SampleLoop.swift Sources/SynthApp/AnalogOscillatorShape.swift Sources/SynthApp/ProphetCore.swift Tests/FilterColorRegression.swift > /tmp/synth-filter-color.swift
 swiftc -O -module-cache-path /tmp/synth-clang-cache /tmp/synth-filter-color.swift -o /tmp/synth-filter-color
 /tmp/synth-filter-color
 ```
@@ -519,7 +550,7 @@ Matched hardware recording calibration for ADSR knob curves and Poly-Mod depth, 
 基于匹配硬件录音的ADSR旋钮曲线／Poly-Mod深度校准及iPhone实机验证待完成。本次时间精度测试验证软件定义，不代表硬件一致性。
 
 ```sh
-cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/ProphetCore.swift Tests/Rev3Regression.swift Tests/EnvelopeControlRegression.swift > /tmp/synth-envelope-control.swift
+cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/SampleLoop.swift Sources/SynthApp/AnalogOscillatorShape.swift Sources/SynthApp/ProphetCore.swift Tests/Rev3Regression.swift Tests/EnvelopeControlRegression.swift > /tmp/synth-envelope-control.swift
 swiftc -O -module-cache-path /tmp/synth-clang-cache /tmp/synth-envelope-control.swift -o /tmp/synth-envelope-control
 /tmp/synth-envelope-control
 ```
@@ -556,7 +587,7 @@ Physical iPhone load/listening and matched hardware recordings remain pending.
 iPhone实机负载／听感及匹配硬件录音对比待验证。
 
 ```sh
-cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/ProphetCore.swift Tests/Rev3Regression.swift Tests/ModulationQualityRegression.swift Tests/PWMQualityRegression.swift > /tmp/synth-pwm-quality.swift
+cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/SampleLoop.swift Sources/SynthApp/AnalogOscillatorShape.swift Sources/SynthApp/ProphetCore.swift Tests/Rev3Regression.swift Tests/ModulationQualityRegression.swift Tests/PWMQualityRegression.swift > /tmp/synth-pwm-quality.swift
 swiftc -O -module-cache-path /tmp/synth-clang-cache /tmp/synth-pwm-quality.swift -o /tmp/synth-pwm-quality
 /tmp/synth-pwm-quality
 ```
@@ -598,11 +629,11 @@ iPhone实机负载／断音／交互及硬件录音校准待验证。
 
 ```sh
 # Noise control regression
-cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/ProphetCore.swift Tests/Rev3Regression.swift Tests/NoiseControlRegression.swift > /tmp/synth-noise-control.swift
+cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/SampleLoop.swift Sources/SynthApp/AnalogOscillatorShape.swift Sources/SynthApp/ProphetCore.swift Tests/Rev3Regression.swift Tests/NoiseControlRegression.swift > /tmp/synth-noise-control.swift
 swiftc -O -module-cache-path /tmp/synth-clang-cache /tmp/synth-noise-control.swift -o /tmp/synth-noise-control
 /tmp/synth-noise-control
 # Residual-error probe
-cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/ProphetCore.swift Tests/ModulationQualityRegression.swift Tests/NoisePWMQualityRegression.swift > /tmp/synth-noise-residual.swift
+cat Sources/SynthApp/Rev3Parameters.swift Sources/SynthApp/EffectsGraph.swift Sources/SynthApp/EffectsDSP.swift Sources/SynthApp/SampleLoop.swift Sources/SynthApp/AnalogOscillatorShape.swift Sources/SynthApp/ProphetCore.swift Tests/ModulationQualityRegression.swift Tests/NoisePWMQualityRegression.swift > /tmp/synth-noise-residual.swift
 swiftc -O -module-cache-path /tmp/synth-clang-cache /tmp/synth-noise-residual.swift -o /tmp/synth-noise-residual
 /tmp/synth-noise-residual
 ```

@@ -8,8 +8,8 @@ settings:
   base:
     SWIFT_VERSION: '5.0'
     SWIFT_OPTIMIZATION_LEVEL: -O
-    MARKETING_VERSION: '1.0'
-    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: '1.0.1'
+    CURRENT_PROJECT_VERSION: 2
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     ENABLE_HARDENED_RUNTIME: YES
@@ -20,13 +20,20 @@ targets:
   Synth05-macOS:
     type: application
     platform: macOS
-    sources: [Sources/SynthApp]
+    sources:
+      - path: Sources/SynthApp
+        excludes: [AnimeMotionResources]
+      - path: Sources/SynthApp/AnimeMotionResources
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.synth05.Synth
     info:
       path: AudioUnit/App-macOS-Info.plist
       properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleDisplayName: SYNTH/05
         LSApplicationCategoryType: public.app-category.music
         NSHighResolutionCapable: true
@@ -34,13 +41,20 @@ targets:
       path: AudioUnit/App-macOS.entitlements
       properties:
         com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-only: true
     dependencies:
       - target: Synth05AU-macOS
         embed: true
   Synth05AU-macOS:
     type: app-extension
     platform: macOS
-    sources: [Sources/SynthApp, Sources/SynthAudioUnit]
+    sources:
+      - path: Sources/SynthApp
+        excludes: [AnimeMotionResources]
+      - path: Sources/SynthApp/AnimeMotionResources
+        type: folder
+        buildPhase: resources
+      - Sources/SynthAudioUnit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.synth05.Synth.AudioUnit
@@ -51,6 +65,8 @@ targets:
     info:
       path: AudioUnit/Extension-macOS-Info.plist
       properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleDisplayName: SYNTH/05
         NSExtension:
           NSExtensionPointIdentifier: com.apple.AudioUnit-UI
@@ -63,17 +79,23 @@ targets:
                 manufacturer: Sy05
                 subtype: S05a
                 type: aumu
-                version: 65536
+                version: 65537
                 sandboxSafe: true
                 tags: [Synthesizer]
     entitlements:
       path: AudioUnit/Extension-macOS.entitlements
       properties:
         com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-only: true
   Synth05-iOS:
     type: application
     platform: iOS
-    sources: [Sources/SynthApp]
+    sources:
+      - path: Sources/SynthApp
+        excludes: [AnimeMotionResources]
+      - path: Sources/SynthApp/AnimeMotionResources
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.synth05.Synth
@@ -81,6 +103,8 @@ targets:
     info:
       path: AudioUnit/App-iOS-Info.plist
       properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleDisplayName: SYNTH/05
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
@@ -91,7 +115,13 @@ targets:
   Synth05AU-iOS:
     type: app-extension
     platform: iOS
-    sources: [Sources/SynthApp, Sources/SynthAudioUnit]
+    sources:
+      - path: Sources/SynthApp
+        excludes: [AnimeMotionResources]
+      - path: Sources/SynthApp/AnimeMotionResources
+        type: folder
+        buildPhase: resources
+      - Sources/SynthAudioUnit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.synth05.Synth.AudioUnit
@@ -103,6 +133,8 @@ targets:
     info:
       path: AudioUnit/Extension-iOS-Info.plist
       properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleDisplayName: SYNTH/05
         NSExtension:
           NSExtensionPointIdentifier: com.apple.AudioUnit-UI
@@ -115,7 +147,7 @@ targets:
                 manufacturer: Sy05
                 subtype: S05a
                 type: aumu
-                version: 65536
+                version: 65537
                 sandboxSafe: true
                 tags: [Synthesizer]
 schemes:

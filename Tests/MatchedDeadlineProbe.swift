@@ -1,4 +1,4 @@
-// swiftc -O Rev3Parameters.swift EffectsGraph.swift EffectsDSP.swift ProphetCore.swift
+// swiftc -O SampleLoop.swift AnalogOscillatorShape.swift Rev3Parameters.swift EffectsGraph.swift EffectsDSP.swift ProphetCore.swift
 // Tests/MatchedDeadlineProbe.swift -o /tmp/synth-matched-deadline
 // Opt in: --run-muted-output [--seconds 30] [--report /tmp/matched.json]
 // Records actual device frame lengths, then replays them from fresh identical AU state.

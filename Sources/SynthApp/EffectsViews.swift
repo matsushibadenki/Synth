@@ -35,6 +35,7 @@ struct RackTabStrip: View {
                         .padding(.horizontal, 2)
                 }
                 .buttonStyle(HardwareButtonStyle(selected: selection == tab))
+                .help(instrumentText("Open \(tab.rawValue)", "\(tab.rawValue) 画面を開く", "打开 \(tab.rawValue) 页面"))
                 .accessibilityAddTraits(selection == tab ? .isSelected : [])
             }
         }
@@ -111,6 +112,7 @@ struct EffectModule: View {
                 Picker(fxText("Mode","モード","模式"),selection:Binding(get:{state.mode},set:{ value in rack.update(kind) { $0.mode=value } })) {
                     ForEach(kind.modes.indices,id:\.self) { Text(kind.modes[$0]).tag($0) }
                 }.labelsHidden().pickerStyle(.menu).tint(InstrumentFinish.ink)
+                    .help(instrumentText("Select the effect mode", "エフェクトのモードを選ぶ", "选择效果模式"))
                 Spacer(minLength:0)
                 if kind == .time || kind == .pedal {
                     Button { rack.tap(kind) } label: { Text("TAP").frame(width:44,height:32) }
@@ -132,6 +134,7 @@ struct EffectModule: View {
                     }
                 }.buttonStyle(.plain)
                     .accessibilityLabel(fxText("Effect bypass","エフェクトバイパス","效果旁通"))
+                    .help(instrumentText("Enable or bypass this effect", "エフェクトの有効／バイパスを切り替える", "切换此效果的启用或旁通"))
                     .accessibilityValue(state.enabled ? fxText("Engaged","有効","启用"):fxText("Bypassed","バイパス","旁通"))
                 Spacer(minLength:4)
                 PanelScrew()
@@ -172,7 +175,9 @@ struct EffectModule: View {
                     }.buttonStyle(.plain)
                         .help(fxText("Recall; secondary click to store","読み込み。右クリック／長押しで保存","载入；右键或长按保存"))
                         .accessibilityLabel(fxText("Preset ","プリセット ","预设 ")+["A","B","C"][index])
-                        .contextMenu { Button(fxText("Store here","ここに保存","保存到此处")) { rack.storePedal(index) } }
+                        .contextMenu { Button(fxText("Store here","ここに保存","保存到此处")) { rack.storePedal(index) }
+                            .help(instrumentText("Overwrite this pedal preset", "このペダルプリセットを上書き保存", "覆盖此踏板预设"))
+                        }
                 }
             }
             if state.mode == 3 {

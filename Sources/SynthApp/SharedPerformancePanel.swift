@@ -355,6 +355,7 @@ struct PianoKeyboardView: View {
                 }
             }
             .accessibilityElement(children: .ignore)
+            .help(pianoKeyName(note))
             .accessibilityLabel(Text(verbatim: pianoKeyName(note)))
             .accessibilityValue(down ? instrumentText("Pressed","押鍵中","已按下") : instrumentText("Released","離鍵","已松开"))
             .accessibilityAddTraits(.isButton)

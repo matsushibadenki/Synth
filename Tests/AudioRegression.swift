@@ -1,4 +1,4 @@
-// Run with Rev3Parameters.swift, EffectsGraph.swift, EffectsDSP.swift and ProphetCore.swift concatenated before this file (see README).
+// Run with SampleLoop.swift, AnalogOscillatorShape.swift, Rev3Parameters.swift, EffectsGraph.swift, EffectsDSP.swift and ProphetCore.swift concatenated before this file (see README).
 // Direct AU rendering exercises DSP without requiring an audio output device.
 func checkEnvelope() {
     for sr: Float in [44100, 48000, 96000] {
@@ -100,3 +100,139 @@ func checkFastNoteOnset() throws {
 }
 
 try checkFastNoteOnset()
+
+func checkSampleOscillator() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
+    let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_384)!
+    buffer.frameLength = buffer.frameCapacity
+    for i in 0..<Int(buffer.frameLength) {
+        buffer.floatChannelData![0][i] = sinf(Float(i) * 0.04)
+        buffer.floatChannelData![1][i] = 0
+    }
+    do {
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        try file.write(from: buffer)
+    }
+    let audio = try SampleAudio.read(url)
+    precondition(audio.rate == 48_000 && audio.frames.count == Int(buffer.frameLength))
+    precondition(abs(audio.frames[9000] - buffer.floatChannelData![0][9000] / 2) < 0.00001)
+    var loop = SampleLoop(audio: audio)
+    loop.start = 0.25
+    loop.end = 0.5
+    loop.root = 69
+    loop.crossfade = false
+    loop.gain = 0.5
+    for reversed in [false, true] {
+        loop.reversed = reversed
+        for looping in [false, true] {
+            loop.looping = looping
+            // An octave up at twice the input rate visits each PCM frame exactly.
+            let region = SampleRegion(loop, rate: 96_000)
+            var position = 0.0
+            for i in 0..<(region.count + 3) {
+                let offset = i % region.count
+                let frame = region.first + (reversed ? region.count - 1 - offset : offset)
+                let expected = !looping && i >= region.count ? 0 : audio.frames[frame] * 0.5
+                precondition(abs(region.sample(position: &position, hz: 880) - expected) < 0.00001)
+            }
+        }
+    }
+
+    loop.reversed = false
+    loop.crossfade = true
+    let smooth = SampleRegion(loop, rate: 48_000)
+    precondition(smooth.overlap == 240)
+    var position = Double(smooth.count - smooth.overlap / 2)
+    let middle = (audio.frames[smooth.first + Int(position)] + audio.frames[smooth.first + smooth.overlap / 2]) / 4
+    precondition(abs(smooth.sample(position: &position, hz: 440) - middle) < 0.00001)
+    var p = SynthParameters()
+    p.oscALevel = 0
+    p.oscBLevel = 0
+    p.noiseLevel = 0
+    p.cutoffNorm = 1
+    p.sampleLoop = loop
+    let data = try JSONEncoder().encode(Rev3Program(p))
+    try FileManager.default.removeItem(at: url)
+    let recalled = try JSONDecoder().decode(Rev3Program.self, from: data).applying(to: SynthParameters())!
+    precondition(recalled.sampleLoop == loop)
+    let probe = try AudioProbe(recalled)
+    probe.unit.noteOn(69, velocity: 1)
+    precondition(rms(probe.samples()) > 0.001)
+    print("WAV import, stereo downmix, trim, octave transposition, reverse, loop, one-shot, crossfade and program recall passed")
+}
+
+try checkSampleOscillator()
+
+func checkSampleInterpolation() throws {
+    for factor in [1, 2, 4] {
+        // The three source frequencies all transpose to 15 kHz at the mixer.
+        let cycles = 5.0 / Double(16 * factor)
+        let frames = (0..<2048).map { Float(sin(2 * Double.pi * cycles * Double($0))) }
+        let audio = try SampleAudio(name: "Tone", rate: 48_000, frames: frames)
+        var patch = SampleLoop(audio: audio, gain: 1, root: 69, crossfade: false)
+        for reverse in [false, true] {
+            patch.reversed = reverse
+            let region = SampleRegion(patch, rate: 384_000)
+            var position = 0.0, squaredError = 0.0
+            for _ in 0..<32768 {
+                let phase = reverse ? Double(frames.count - 1) - position : position
+                let expected = sin(2 * Double.pi * cycles * phase)
+                let actual = region.sample(position: &position, hz: Float(440 * factor))
+                squaredError += pow(Double(actual) - expected, 2)
+            }
+            precondition(squaredError / 32768 < 1e-7, "Bright loop interpolation exceeds −70 dBFS RMS error")
+        }
+    }
+    // Faster-than-input reads must attenuate frequencies above the resampled Nyquist.
+    let high = (0..<1024).map { Float(sin(2 * Double.pi * 0.375 * Double($0))) }
+    let tone = try SampleAudio(name: "Stopband", rate: 48_000, frames: high)
+    let region = SampleRegion(SampleLoop(audio: tone, gain: 1, root: 69, crossfade: false), rate: 48_000)
+    var position = 0.0
+    for _ in 0..<1024 { precondition(abs(region.sample(position: &position, hz: 880)) < 0.02) }
+
+    // Padding outside a 2- or 8-frame selection must never bleed into the filter.
+    let padded = [-1.0 as Float, -1] + Array(repeating: Float(0.4), count: 8) + Array(repeating: -1, count: 6)
+    let short = try SampleAudio(name: "Trim", rate: 48000, frames: padded)
+    for end in [0.25, 0.625] {
+        for reverse in [false, true] {
+            for fade in [false, true] {
+                let patch = SampleLoop(audio: short, start: 0.125, end: end, gain: 1, root: 69, reversed: reverse, crossfade: fade)
+                let loop = SampleRegion(patch, rate: 48_000)
+                var position = 0.0
+                for _ in 0..<100 { precondition(abs(loop.sample(position: &position, hz: 678) - 0.4) < 1e-6) }
+            }
+        }
+    }
+}
+try checkSampleInterpolation()
+func checkTransposedLoopSpectrum() throws {
+    let frames = 1024
+    func signal(_ position: Double) -> Float {
+        let phase = 2 * Double.pi * position / 16
+        return Float((sin(phase) + sin(3 * phase) + sin(5 * phase)) / 3)
+    }
+    let pcm = (0..<frames).map { signal(Double($0)) }
+    let audio = try SampleAudio(name: "3, 9, 15 kHz", rate: 48_000, frames: pcm)
+    for factor in [1, 2, 4] {
+        for reverse in [false, true] {
+            let patch = SampleLoop(audio: audio, gain: 1, root: 69, reversed: reverse, crossfade: false)
+            let region = SampleRegion(patch, rate: 384_000)
+            var actual = VoiceDecimator(factor: 8), reference = VoiceDecimator(factor: 8)
+            var position = 0.0, error = 0.0
+            for frame in 0..<2176 {
+                for tick in 0..<8 {
+                    let phase = Double(frame * 8 + tick) * Double(factor) / 8
+                    reference.push(signal(reverse ? Double(frames - 1) - phase : phase))
+                    actual.push(region.sample(position: &position, hz: Float(440 * factor)))
+                }
+                if frame >= 128 { error += pow(Double(actual.output() - reference.output()), 2) }
+            }
+            let db = 10 * log10(error / 2048)
+            print("Sample transpose x\(factor), reverse \(reverse), RMS error \(db) dBFS")
+            precondition(db < -75)
+        }
+    }
+}
+try checkTransposedLoopSpectrum()

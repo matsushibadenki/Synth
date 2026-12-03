@@ -14,6 +14,7 @@ let package = Package(
         .executableTarget(
             name: "SynthApp",
             path: "Sources/SynthApp",
+            resources: [.copy("AnimeMotionResources")],
             // Audio must meet the device deadline when launched with Xcode Run,
             // too. Keep debug symbols, but optimize the per-sample Swift DSP.
             swiftSettings: [.unsafeFlags(["-O"], .when(configuration: .debug))]

@@ -22,7 +22,9 @@ struct EffectsPatchView: View {
             }
             HStack(spacing:6) {
                 Button { source=nil; rack.serial() } label: { Label("SERIES",systemImage:"arrow.right").padding(.horizontal,10).frame(height:32) }
+                    .help(instrumentText("Wire effects in series", "エフェクトを直列接続する", "串联效果"))
                 Button { source=nil; rack.parallel() } label: { Label("PARALLEL",systemImage:"arrow.triangle.branch").padding(.horizontal,10).frame(height:32) }
+                    .help(instrumentText("Wire effects in parallel", "エフェクトを並列接続する", "并联效果"))
                 Spacer(minLength:0)
                 if source != nil { tool("xmark",fxText("Cancel cable","接続をキャンセル","取消连线")) { source=nil } }
             }.buttonStyle(HardwareButtonStyle())
@@ -73,6 +75,7 @@ struct EffectsPatchView: View {
                     }
                 }
             } label: { Label(fxText("Cables","ケーブル","连线"),systemImage:"cable.connector").font(InstrumentFinish.legend(10)) }
+            .help(instrumentText("Show or hide the list of patch cables", "接続済みケーブルの一覧を開閉する", "展开或收起连线列表"))
         }.foregroundStyle(InstrumentFinish.ink).padding(.horizontal,16).padding(.vertical,12)
     }
     private func nodeCard(_ node: FXNode) -> some View {
@@ -94,6 +97,7 @@ struct EffectsPatchView: View {
                             Text(index == 0 ? "A":"B").font(InstrumentFinish.legend(8))
                             Slider(value:Binding(get:{Double(node.settings.values[index])},set:{ value in rack.update(.mixer) { $0.values[index]=Float(value) } }),in:0...1)
                                 .frame(width:62).accessibilityLabel(index == 0 ? "Mix A":"Mix B")
+                                .help(instrumentText("Adjust the level of mixer input \(index == 0 ? "A" : "B")", "ミキサー入力 \(index == 0 ? "A" : "B") の音量を調整", "调节混音器输入 \(index == 0 ? "A" : "B") 的音量"))
                         }
                     }
                 }.position(x:cardWidth/2,y:126)
@@ -124,6 +128,7 @@ struct EffectsPatchView: View {
             .contextMenu {
                 ForEach(rack.document.edges.filter { output ? $0.from == node.id:($0.to == node.id && $0.port == port) }) { edge in
                     Button(fxText("Disconnect ","接続を解除：","断开连接：")+EffectKind(rawValue:output ? edge.to:edge.from)!.title) { rack.execute(.disconnect(edge.id)) }
+                        .help(instrumentText("Remove this cable", "このケーブルを外す", "移除此连线"))
                 }
             }
     }

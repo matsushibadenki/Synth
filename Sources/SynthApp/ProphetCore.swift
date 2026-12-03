@@ -124,7 +124,7 @@ private struct VoiceCard {
         scaleError = (next()+next())*0.0125
         filterOctaves = next()*0.035; resonanceGain = 1+next()*0.012
         amplifierGain = 1+next()*0.014
-        pulseA = next()*0.0018; pulseB = next()*0.0018
+        pulseA = next()*AnalogOscillatorShape.pulseTrim; pulseB = next()*AnalogOscillatorShape.pulseTrim
         filterTimes = SIMD3(1+next()*0.045,1+next()*0.045,1+next()*0.045)
         amplifierTimes = SIMD3(1+next()*0.045,1+next()*0.045,1+next()*0.045)
         filterSustain = next()*0.008; amplifierSustain = next()*0.008
@@ -419,7 +419,7 @@ struct SyncEdgeOscillator {
     @inline(__always) private mutating func heldWaveform(start: Double,step: Double,width: Float,widthStep: Float,saw: Bool) -> Float {
         let pw=Double(min(0.99,max(0.01,width))),prior=pw-Double(widthStep)
         let t=start-floor(start)
-        let startSaw: Float=saw ? Float(2*t-1):0
+        let startSaw: Float=saw ? AnalogOscillatorShape.saw(ramp: Float(2*t-1)):0
         let jump: Float=(startSaw+(t<prior+Double(widthStep) ? 1:-1))-(startSaw+(t<prior ? 1:-1))
         var before: Float=jump*0.5,after: Float=0
         func edge(_ jump: Float,_ time: Double) {
@@ -436,7 +436,7 @@ struct SyncEdgeOscillator {
         }
         let result=previous+before
         let endPhase=end-floor(end)
-        previous=(saw ? Float(2*endPhase-1):0)+(endPhase<pw ? 1:-1)+after
+        previous=(saw ? AnalogOscillatorShape.saw(ramp: Float(2*endPhase-1)):0)+(endPhase<pw ? 1:-1)+after
         return result
     }
     mutating func sample(start: Double,step: Double,resetFraction: Double?,width: Float,saw: Bool,pulse: Bool,widthStep: Float = 0,widthJump: Bool = false) -> Float {
@@ -449,7 +449,7 @@ struct SyncEdgeOscillator {
         var widthMotion=Double(widthStep)
         func value(_ phase: Double,_ time: Double = 1) -> Float {
             let t=phase-floor(phase),boundary=priorWidth+widthMotion*time
-            return (saw ? Float(2*t-1):0)+(pulse ? (t<boundary ? 1:-1):0)
+            return (saw ? AnalogOscillatorShape.saw(ramp: Float(2*t-1)):0)+(pulse ? (t<boundary ? 1:-1):0)
         }
         func edge(_ jump: Float,_ time: Double) {
             let t=Float(min(1,max(0,time)))
@@ -503,6 +503,7 @@ private struct VoiceState {
     var note: Int = 60
     var active = false
     var held = false
+    var samplePosition: Double = 0
     var age: UInt64 = 0
     var velocity: Float = 1
     var velocityGain: Float = 1
@@ -766,7 +767,7 @@ class ProphetLikeAudioUnit: AUAudioUnit {
     }
 
     override var internalRenderBlock: AUInternalRenderBlock {
-        return { [weak self] _, _, frameCount, _, outputData, _, _ in
+        return { [weak self] flags, _, frameCount, _, outputData, _, _ in
             guard let self, let rack = self.effectsDSP else { return kAudioUnitErr_Uninitialized }
             let isStandalone = self.renderParameterOverride == nil
             let start = isStandalone ? clock_gettime_nsec_np(CLOCK_UPTIME_RAW) : 0
@@ -809,6 +810,7 @@ class ProphetLikeAudioUnit: AUAudioUnit {
             let rates = self.rates
             let hostRate = rates.host
             let sr = rates.internalRate
+            let sampleRegion = p.sampleLoop.map { SampleRegion($0, rate: sr) }
             let cutoffNormRange: Float = log2f(1000)
             let controlTarget = SIMD8(p.cutoffNorm,p.resonance,p.oscALevel,p.oscBLevel,p.noiseLevel,p.oscAPulseWidth,p.oscBPulseWidth,p.filterEnvAmount)
             let initializeControls = !self.controlsInitialized
@@ -843,6 +845,12 @@ class ProphetLikeAudioUnit: AUAudioUnit {
             let targetMixGain = 0.18 * sqrtf(8 / Float(max(8, processingMask.nonzeroBitCount)))
             if initializeControls { self.mixGain = targetMixGain }
             for vi in self.voices.indices where processingMask & (1 << vi) != 0 {
+                // A fixed pitch remains constant throughout this render segment.
+                // Keep the glide capacitor at that pitch for the next enabled glide.
+                if !needsGlide {
+                    self.voices[vi].glideHz = self.voices[vi].glide.advance(
+                        target: self.voices[vi].targetHz * tuningRatio, coefficient: glideCoefficient, enabled: false)
+                }
                 let card = self.voices[vi].card
                 self.voices[vi].filterCoefficientTarget = EnvelopeCoefficients(
                     attack:p.envAAttack*card.filterTimes.x,decay:p.envADecay*card.filterTimes.y,
@@ -873,6 +881,8 @@ class ProphetLikeAudioUnit: AUAudioUnit {
             guard buffers.count >= 2 else { return noErr }
             guard let left = buffers[0].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
             guard let right = buffers[1].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
+            // A host may reuse the flags from a previous silent render.
+            flags.pointee.remove(.unitRenderAction_OutputIsSilence)
 
             self.voices.withUnsafeMutableBufferPointer { voiceBuffer in
                 for i in 0..<Int(frameCount) {
@@ -944,12 +954,11 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                             voiceBuffer[vi].filterEnvelope.advance(gate:voiceBuffer[vi].held,coefficients:voiceBuffer[vi].filterCoefficients)
                             voiceBuffer[vi].ampEnvelope.advance(gate:voiceBuffer[vi].held,coefficients:voiceBuffer[vi].ampCoefficients)
                             if !voiceBuffer[vi].held && voiceBuffer[vi].ampEnvelope.level == 0 { voiceBuffer[vi].active = false }
-                            let glideTarget = voiceBuffer[vi].targetHz*tuningRatio
-                            voiceBuffer[vi].glideHz = voiceBuffer[vi].glide.advance(target:glideTarget,coefficient:glideCoefficient,
-                                enabled:p.unisonMode && p.glideTime > 0)
                             let card = voiceBuffer[vi].card
                             var hzB=voiceBuffer[vi].cachedHzB
                             if needsGlide {
+                                voiceBuffer[vi].glideHz = voiceBuffer[vi].glide.advance(
+                                    target: voiceBuffer[vi].targetHz * tuningRatio, coefficient: glideCoefficient, enabled: true)
                                 let trackB=p.oscBKeyboardTrack ? voiceBuffer[vi].glideHz:261.6256*tuningRatio
                                 let baseB=p.oscBLowFreqMode ? 0.4*powf(75,p.oscBFrequency/48)*(trackB/261.6256):trackB*ratioB
                                 hzB=baseB*powf(2,(p.oscBFineCents+card.cents+card.scaleError*log2f(max(0.01,baseB)/261.6256))/1200)
@@ -958,15 +967,18 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                             let pwB = min(0.99,max(0.01,controls[6]+card.pulseB + (p.lfoToPWB ? wheel*0.49 : 0)))
                             let widthStepB=pwB-(voiceBuffer[vi].previousWidthB ?? pwB)
                             voiceBuffer[vi].previousWidthB=pwB
-                            var sourcePulseB: Float=0
-                            var sourceB = self.oscillator(phase:voiceBuffer[vi].phaseB, saw:p.oscBSaw, triangle:p.oscBTriangle, pulse:p.oscBPulse, width:pwB, step:min(0.45,hzB/sr),widthStep:widthStepB,pulseSample:&sourcePulseB)
-                            if noisePWMMix>0 && p.lfoToPWB && p.oscBPulse && self.smoothedPolyMod.y>0.000001 {
-                                let currentStep=min(0.45,hzB/sr)
-                                sourceB += PWMPulse.heldCorrection(phase:voiceBuffer[vi].phaseB,
-                                    step:voiceBuffer[vi].previousAdvanceB ?? currentStep,baselineStep:currentStep,
-                                    width:pwB,widthStep:widthStepB,mix:noisePWMMix,history:&voiceBuffer[vi].noiseSourceB,originalPulse:sourcePulseB)
+                            var poly = self.smoothedPolyMod.x * voiceBuffer[vi].filterEnvelope.level
+                            if self.smoothedPolyMod.y != 0 {
+                                var sourcePulseB: Float=0
+                                var sourceB = self.oscillator(phase:voiceBuffer[vi].phaseB, saw:p.oscBSaw, triangle:p.oscBTriangle, pulse:p.oscBPulse, width:pwB, step:min(0.45,hzB/sr),widthStep:widthStepB,pulseSample:&sourcePulseB)
+                                if noisePWMMix>0 && p.lfoToPWB && p.oscBPulse && self.smoothedPolyMod.y>0.000001 {
+                                    let currentStep=min(0.45,hzB/sr)
+                                    sourceB += PWMPulse.heldCorrection(phase:voiceBuffer[vi].phaseB,
+                                        step:voiceBuffer[vi].previousAdvanceB ?? currentStep,baselineStep:currentStep,
+                                        width:pwB,widthStep:widthStepB,mix:noisePWMMix,history:&voiceBuffer[vi].noiseSourceB,originalPulse:sourcePulseB)
+                                }
+                                poly += self.smoothedPolyMod.y * sourceB
                             }
-                            let poly = self.smoothedPolyMod.x*voiceBuffer[vi].filterEnvelope.level + self.smoothedPolyMod.y*sourceB
                             var hzA=voiceBuffer[vi].cachedHzA
                             if needsGlide {
                                 let baseA=voiceBuffer[vi].glideHz*ratioA
@@ -1042,6 +1054,10 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                                 oscB = (oscB + color*(0.060 + card.pulseB*8)*oscB*oscB)*commonGain
                             }
                             var mix = oscA*controls[2] + oscB*controls[3] + white*controls[4] + sub
+                            if let sampleRegion, voiceBuffer[vi].active {
+                                let pitch = voiceBuffer[vi].glideHz
+                                mix += sampleRegion.sample(position: &voiceBuffer[vi].samplePosition, hz: pitch)
+                            }
                             if mixerDrive > 0 {
                                 // Smooth compression with unity slope at zero.
                                 mix /= sqrtf(1 + mixerDrive*0.18*mix*mix)
@@ -1156,6 +1172,7 @@ class ProphetLikeAudioUnit: AUAudioUnit {
         voices[idx].held = true
         voices[idx].filterEnvelope.trigger()
         voices[idx].ampEnvelope.trigger()
+        voices[idx].samplePosition = 0
         voices[idx].age = ageCounter
         voices[idx].velocity = min(1.0, max(0.0, velocity))
         voices[idx].targetHz = hz
@@ -1196,11 +1213,11 @@ class ProphetLikeAudioUnit: AUAudioUnit {
         switch waveform {
         case 1:
             let n = phase / (2.0 * .pi)
-            return n < 0.5 ? ((n * 4.0) - 1.0) : (3.0 - (n * 4.0))
+            return AnalogOscillatorShape.triangle(phase: n)
         case 2:
             return PWMPulse.sample(phase:phase/(2 * .pi),width:pulseWidth,step:step,widthStep:widthStep)
         default:
-            return (phase / .pi) - 1.0 - polyBLEP(phase / (2 * .pi), step)
+            return AnalogOscillatorShape.saw(ramp: phase / .pi - 1) - polyBLEP(phase / (2 * .pi), step)
         }
     }
 
@@ -1242,6 +1259,7 @@ class ProphetLikeAudioUnit: AUAudioUnit {
             voices[i].held = true
             voices[i].filterEnvelope.trigger()
             voices[i].ampEnvelope.trigger()
+            voices[i].samplePosition = 0
             voices[i].age = ageCounter
             voices[i].velocity = min(1.0, max(0.0, velocity))
             voices[i].targetHz = hz

@@ -80,6 +80,7 @@ struct HardwareButtonStyle: ButtonStyle {
         let configuration: ButtonStyle.Configuration
         let selected: Bool
         @Environment(\.isEnabled) private var enabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var hovering=false
         var body: some View {
             configuration.label
@@ -92,9 +93,15 @@ struct HardwareButtonStyle: ButtonStyle {
                         .shadow(color:InstrumentFinish.shadow.opacity(0.8),radius:1,y:configuration.isPressed ? 0:2)
                 }
                 .overlay(alignment:.top) {
-                    if selected { Capsule().fill(InstrumentFinish.amber).frame(width:12,height:2).padding(.top,3) }
+                    Capsule().fill(InstrumentFinish.amber).frame(width:12,height:2).padding(.top,3)
+                        .opacity(selected ? 1 : 0)
+                        .scaleEffect(x: selected || reduceMotion ? 1 : 0.35, anchor: .center)
+                        .allowsHitTesting(false)
+                        .animation(InterfaceMotion.selection.animation(reduced: reduceMotion), value: selected)
                 }
-                .offset(y:configuration.isPressed ? 1:0)
+                .offset(y: configuration.isPressed && !reduceMotion ? 1 : 0)
+                .animation(InterfaceMotion.feedback.animation(reduced: reduceMotion), value: configuration.isPressed)
+                .animation(InterfaceMotion.feedback.animation(reduced: reduceMotion), value: hovering)
                 .onHover { hovering=$0 }
         }
     }
@@ -117,6 +124,7 @@ struct ProgramReadout: View {
         }
         .fixedSize(horizontal:true,vertical:false)
         .accessibilityElement(children:.ignore)
+        .help(instrumentText("Current file, bank, and program", "現在のファイル・バンク・プログラム", "当前文件、音色库与音色位"))
         .accessibilityLabel(instrumentText("Program","プログラム","音色"))
         .accessibilityValue("\(file) · \(bank)–\(program)")
     }
@@ -232,6 +240,7 @@ struct ProgrammerPanel: View {
                     Button { value.wrappedValue=item } label: {
                         if item == value.wrappedValue { Label("\(item)",systemImage:"checkmark") } else { Text("\(item)") }
                     }
+                    .help(instrumentText("Select \(label) \(item)", "\(label) \(item) を選択", "选择 \(label) \(item)"))
                 }
             }
             .help(instrumentText("Advance selection; secondary click to choose directly","クリックで次へ。右クリック／長押しで直接選択","点击切换，右键或长按直接选择"))
@@ -246,6 +255,7 @@ struct ProgrammerPanel: View {
                     Text("\(number)").frame(maxWidth:.infinity,minHeight:32).padding(.horizontal,1)
                 }
                 .buttonStyle(HardwareButtonStyle(selected:program == number))
+                .help(instrumentText("Select and recall program \(number)", "プログラム \(number) を選択して読み込む", "选择并载入音色 \(number)"))
                 .accessibilityLabel(instrumentText("Program \(number)","プログラム \(number)","音色 \(number)"))
                 .accessibilityAddTraits(program == number ? .isSelected:[])
             }
@@ -285,6 +295,7 @@ struct ProgrammerPanel: View {
                 }
             } label: { Image(systemName: "arrow.down.doc").frame(width: 32, height: 32) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help(instrumentText("Recall a saved sound or choose an instrument preset", "保存音色を読み込むか、楽器プリセットを選ぶ", "载入已存音色或选择乐器预设"))
                 .accessibilityLabel(instrumentText("Recall and instrument presets", "音色読込と楽器プリセット", "载入与乐器预设"))
             #endif
         }.buttonStyle(HardwareButtonStyle())
@@ -315,6 +326,7 @@ private struct PresetPullDown: NSViewRepresentable {
         let menu = context.coordinator.menu
         let recallItem = NSMenuItem(title: instrumentText("Recall saved program", "保存音色を読み込む", "载入已存音色"),
                                     action: #selector(Coordinator.recallProgram), keyEquivalent: "")
+        recallItem.toolTip = recallItem.title
         recallItem.target = context.coordinator
         menu.addItem(recallItem)
 
@@ -327,6 +339,7 @@ private struct PresetPullDown: NSViewRepresentable {
                 for preset in InstrumentPreset.allCases where preset.family == family {
                     let item = NSMenuItem(title: instrumentText(preset.names[0], preset.names[1], preset.names[2]),
                                           action: #selector(Coordinator.selectPreset(_:)), keyEquivalent: "")
+                    item.toolTip = item.title
                     item.representedObject = preset.rawValue
                     item.target = context.coordinator
                     submenu.addItem(item)

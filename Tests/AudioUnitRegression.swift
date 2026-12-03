@@ -74,11 +74,13 @@ private func midiEvent(_ time:Int64,_ status:UInt8,_ a:UInt8,_ b:UInt8)->AURende
         let original=b.unit.parameterStorage.snapshot()
         b.unit.fullState=["synth05.version":1,"synth05.parameters":Data([0])]
         check(b.unit.parameterStorage.snapshot()==original,"Invalid state must be rejected without partial edits")
-        for rate in [44100.0,48000.0,96000.0] {
+        for rate in [44100.0,48000.0,88200.0,96000.0] {
             let p=try AUProbe(rate)
+            p.flags.insert(.unitRenderAction_OutputIsSilence)
             var on=midiEvent(128,0x90,60,127)
             let first=withUnsafePointer(to:&on) { p.samples(events:$0) }
             check(first.prefix(128).allSatisfy { $0==0 },"No sound before scheduled note offset")
+            check(!p.flags.contains(.unitRenderAction_OutputIsSilence))
             check(first.suffix(128).contains { abs($0)>0.00001 })
             var off=midiEvent(256,0x90,60,0)
             _=withUnsafePointer(to:&off) { p.samples(events:$0) }

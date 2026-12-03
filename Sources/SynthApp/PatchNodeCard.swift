@@ -38,6 +38,7 @@ struct PatchNodeCard:View {
     let bypass:()->Void
     let moving:(CGSize)->Void
     let moved:(CGSize)->Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered=false
     private var effect:Bool { (1...6).contains(node.id) }
     private var engaged:Bool { !effect || node.settings.enabled }
@@ -51,7 +52,9 @@ struct PatchNodeCard:View {
                     Text(PatchNodeLayout.shortName(node.kind)).font(InstrumentFinish.legend(11)).lineLimit(1)
                     Spacer(minLength:0)
                     Image(systemName:"line.3.horizontal").font(.system(size:8)).foregroundStyle(InstrumentFinish.muted.opacity(0.55))
-                }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:4)
+                }.contentShape(Rectangle())
+                    .help(instrumentText("Drag to move this effect", "ドラッグでエフェクトを移動", "拖动以移动此效果"))
+                    .gesture(DragGesture(minimumDistance:4)
                     .onChanged { select();moving($0.translation) }.onEnded { moved($0.translation) })
                 if effect {
                     Button(action:bypass) {
@@ -100,7 +103,15 @@ struct PatchNodeCard:View {
         .background(LinearGradient(colors:[InstrumentFinish.metal,InstrumentFinish.recess.opacity(0.9)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:10))
         .clipShape(RoundedRectangle(cornerRadius:10))
         .overlay { RoundedRectangle(cornerRadius:10).strokeBorder(selected ? node.kind.patchTone:InstrumentFinish.metalEdge.opacity(hovered ? 1:0.8),lineWidth:selected ? 2:1) }
-        .overlay { if selected { RoundedRectangle(cornerRadius:13).strokeBorder(node.kind.patchTone.opacity(0.22),lineWidth:3).padding(-3).allowsHitTesting(false) } }
+        .overlay {
+            RoundedRectangle(cornerRadius: 13)
+                .strokeBorder(node.kind.patchTone.opacity(0.22), lineWidth: 3)
+                .padding(-3)
+                .opacity(selected ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .animation(InterfaceMotion.selection.animation(reduced: reduceMotion), value: selected)
+        .animation(InterfaceMotion.feedback.animation(reduced: reduceMotion), value: hovered)
         .shadow(color:.black.opacity(0.5),radius:7,y:4)
         .contentShape(RoundedRectangle(cornerRadius:10)).onTapGesture(perform:select).onHover { hovered=$0 }
     }

@@ -15,6 +15,7 @@ struct SynthApp: App {
 #endif
 
 struct ContentView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var engine: SynthEngine
     @State private var parameters = SynthParameters()
     @State private var selectedTab: WorkspaceTab = .synth
@@ -71,9 +72,15 @@ struct ContentView: View {
                                     ProgrammerPanel(file: $selectedFile, bank: $bank, program: $program,
                                                     status: memoryStatus, recall: loadProgram, record: saveProgram,
                                                     loadPreset: loadInstrumentPreset, compact: true)
+                                        .transition(reduceMotion ? .identity : .opacity)
                                 }
-                                workspace
+                                VStack(spacing: 0) { workspace }
+                                    .id(selectedTab)
+                                    .transition(reduceMotion ? .identity : InterfaceMotion.panelTransition)
                             }
+                            .animation(InterfaceMotion.panel.animation(reduced: reduceMotion), value: expanded)
+                            .animation(InterfaceMotion.panel.animation(reduced: reduceMotion), value: selectedTab)
+                            .animation(InterfaceMotion.selection.animation(reduced: reduceMotion), value: selectedEffect)
                         }
                         .onChange(of: programmerExpanded) { _ in
                             scroll.scrollTo("workspace-start", anchor: .top)
@@ -140,6 +147,7 @@ struct ContentView: View {
     @ViewBuilder private var workspace: some View {
         switch selectedTab {
         case .synth:
+            SampleLoopPanel(patch: $parameters.sampleLoop, changed: apply)
             expressionPanel
             InstrumentPanel(controls: controls, switches: switches, enabled: engine.isRunning,
                             changed: apply, onUnavailable: { showEditor = true })
@@ -149,6 +157,7 @@ struct ContentView: View {
                 Label(instrumentText("Parameter editor", "パラメーター編集", "参数编辑"),
                       systemImage: "slider.horizontal.3")
             }
+            .help(instrumentText("Show or hide the parameter editor", "パラメーター編集を開閉する", "展开或收起参数编辑器"))
             .font(InstrumentFinish.legend())
             .tint(InstrumentFinish.muted)
             .padding(.horizontal, 16)
@@ -164,11 +173,14 @@ struct ContentView: View {
                 Label(selectedEffect.title, systemImage: selectedEffect.icon)
                     .frame(minHeight: 36)
             }
+            .help(instrumentText("Select an effect to edit", "編集するエフェクトを選ぶ", "选择要编辑的效果"))
             .accessibilityLabel(instrumentText("Effect", "エフェクト", "效果"))
             .accessibilityValue(selectedEffect.title)
             .padding(.horizontal, 16)
             EffectsWorkspace(rack: engine.effects, tab: selectedEffect,
                              openPatch: { selectedTab = .patch })
+                .id(selectedEffect)
+                .transition(reduceMotion ? .identity : .opacity)
         case .patch:
             EffectsPatchView(rack: engine.effects, editEffect: openEffect)
         }
@@ -287,6 +299,7 @@ struct ContentView: View {
                     ForEach(Rev3.sections[index].knobs.filter { $0 != 25 },id:\.self) { knob in editorControl(knob) }
                     ForEach(Rev3.sections[index].switches,id:\.self) { index in
                         Toggle(switches[index].title,isOn:Binding(get:{switches[index].value.wrappedValue},set:{switches[index].value.wrappedValue=$0; apply()}))
+                            .help(switches[index].title)
                     }
                 }
             }
@@ -304,6 +317,7 @@ struct ContentView: View {
             }
             Slider(value:Binding(get:{control.normalized},set:{control.setNormalized($0); apply()}),in:0...1)
                 .accessibilityLabel(control.title).accessibilityValue(control.displayValue)
+                .help(control.title + " · " + control.displayValue)
         }
     }
     private func apply() {
@@ -323,12 +337,22 @@ struct ContentView: View {
         memoryStatus=title(preset.names)
     }
     private func saveProgram() {
-        guard let data=try? JSONEncoder().encode(Rev3Program(parameters)) else { return }
-        UserDefaults.standard.set(data,forKey:memoryKey)
+        do {
+            try SampleProgramStore.save(JSONEncoder().encode(Rev3Program(parameters)), key: memoryKey)
+        } catch {
+            memoryStatus = instrumentText("Save failed", "保存できませんでした", "保存失败")
+            return
+        }
         memoryStatus=instrumentText("Recorded","保存しました","已保存")
     }
     private func loadProgram() {
-        guard let data=UserDefaults.standard.data(forKey:memoryKey) else {
+        let stored: Data?
+        do { stored = try SampleProgramStore.load(memoryKey) }
+        catch {
+            memoryStatus = instrumentText("Read failed", "読み込みに失敗しました", "读取失败")
+            return
+        }
+        guard let data = stored else {
             let legacyKey="synth.preset.\(selectedFile == 1 ? "A":"B").\((bank-1)*8+program)"
             if selectedFile <= 2,let data=UserDefaults.standard.data(forKey:legacyKey),
                let migrated=Rev3Program.migratingLegacy(data),let next=migrated.applying(to:parameters) {

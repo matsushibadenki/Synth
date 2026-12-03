@@ -16,6 +16,7 @@ struct ExpressionPanel: View {
                     Button { parameters.enabled=extended; changed() } label: {
                         Text(extended ? "EXTENDED":"SYNTH/05").padding(.horizontal,10).frame(height:34)
                     }.buttonStyle(HardwareButtonStyle(selected:parameters.enabled == extended))
+                        .help(extended ? instrumentText("Enable Extended controls", "拡張音源を有効にする", "启用扩展音源") : instrumentText("Select Classic mode", "クラシックモードを選ぶ", "选择经典模式"))
                         .accessibilityAddTraits(parameters.enabled == extended ? .isSelected:[])
                 }
                 Spacer(minLength:0)
@@ -46,6 +47,7 @@ struct ExpressionPanel: View {
                         Button { parameters.slope=Float(poles-1)/3; changed() } label: {
                             Text("\(poles*6)").frame(width:36,height:32)
                         }.buttonStyle(HardwareButtonStyle(selected:Int((ExpressionParameters.unit(parameters.slope)*3).rounded()) == poles-1))
+                            .help(instrumentText("Set filter slope to \(poles * 6) dB/oct", "フィルターの傾きを \(poles * 6) dB/oct に設定", "将滤波斜率设为 \(poles * 6) dB/oct"))
                             .accessibilityLabel(instrumentText("Filter slope","フィルターの傾き","滤波斜率")+" \(poles*6) dB/oct")
                             .accessibilityAddTraits(Int((ExpressionParameters.unit(parameters.slope)*3).rounded()) == poles-1 ? .isSelected:[])
                     }

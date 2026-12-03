@@ -23,7 +23,7 @@ func syncProbe(_ factor: Int,corrected: Bool,saw: Bool=true,pulse: Bool=false) -
             var fraction: Double?
             if phaseB>=1 { fraction=(phaseB-1)/stepB; phaseA=stepA*fraction!; phaseB -= 1 }
             phaseA -= floor(phaseA)
-            let raw=(saw ? Float(phaseA*2-1):0)+(pulse ? (phaseA<0.37 ? Float(1):Float(-1)):0)
+            let raw=(saw ? AnalogOscillatorShape.saw(ramp: Float(phaseA*2-1)):0)+(pulse ? (phaseA<0.37 ? Float(1):Float(-1)):0)
             let value=oscillator.sample(start:start,step:stepA,resetFraction:fraction,width:0.37,saw:saw,pulse:pulse)
             decimator.push(corrected ? value:raw)
         }
@@ -48,6 +48,13 @@ func polyProbe(_ factor: Int) -> [Float] {
     return result
 }
 func checkModulationQuality() {
+    // Median second-harmonic ratios of four measured pitches per shape.
+    let phases = (0..<512).map { (Float($0) + 0.5) / 512 }
+    let sawBins = qualitySpectrum(phases.map { AnalogOscillatorShape.saw(ramp: 2 * $0 - 1) })
+    let triangleBins = qualitySpectrum(phases.map(AnalogOscillatorShape.triangle))
+    precondition(abs(sawBins[2] / sawBins[1] - 0.48775) < 0.001)
+    precondition(abs(triangleBins[2] / triangleBins[1] - 0.00285) < 0.0001)
+
     setbuf(stdout,nil)
     let reference=qualitySpectrum(syncProbe(64,corrected:false))
     let raw=spectrumError(qualitySpectrum(syncProbe(4,corrected:false)),reference)

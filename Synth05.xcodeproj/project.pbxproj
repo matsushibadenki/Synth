@@ -19,8 +19,10 @@
 		1C834F8B4024B514561D1538 /* MIDIInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3D27F69A608C81BC5B6993B /* MIDIInput.swift */; };
 		1CFE7FE6FD7E336B2E1D3C0B /* InstrumentPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A6A2FE23C77B5DF43B12D40 /* InstrumentPanel.swift */; };
 		203DB71AD377575E32E0F14D /* EffectsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 826AC7041428DB53C66346C8 /* EffectsController.swift */; };
+		260C2EBECD42AAB84AB8A82D /* SampleLoop.swift in Sources */ = {isa = PBXBuildFile; fileRef = F79ED5505CD092A3799DEFF9 /* SampleLoop.swift */; };
 		2A6E26B8409F56A3D299C98B /* Synth05AU-iOS.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4D3E2286C2F221856D64FF2E /* Synth05AU-iOS.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		2BEC292A288A9E2855D78931 /* SharedPerformancePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E412CC5546765E8E39450515 /* SharedPerformancePanel.swift */; };
+		2E400D9F7D4FD2CA0F058F27 /* InterfaceMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF82F018E6FCEE61E5FE3AA4 /* InterfaceMotion.swift */; };
 		32EDF13BF37E80667E414EBF /* PatchNodeCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58693F3FC3AFBECA563DADB1 /* PatchNodeCard.swift */; };
 		347D03B2CC42DEFD6B5F5CD0 /* MIDIInputState.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3CCBAA3CB9D49DDFEEA4AC1 /* MIDIInputState.swift */; };
 		38C42D6ADBF4DD763C00F3A2 /* EffectsGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 779C701F0A44D93E97379C92 /* EffectsGraph.swift */; };
@@ -36,26 +38,39 @@
 		4ED690C7CADECCB6CC5B631A /* ProphetCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 159FB94714E01C9E06DB2E12 /* ProphetCore.swift */; };
 		4EDED3B9AE8F348B9A25D4AF /* PatchNodeCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58693F3FC3AFBECA563DADB1 /* PatchNodeCard.swift */; };
 		50501CAA1F374A2E3EF26DC2 /* InstrumentChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74941BDFD071F04C0E31EF34 /* InstrumentChrome.swift */; };
+		51334C966105E2AC785E8441 /* AnimeMotionResources in Resources */ = {isa = PBXBuildFile; fileRef = 8E271CA5F497CC750CD1904F /* AnimeMotionResources */; };
+		5737307A1980ED00131890C0 /* SampleLoop.swift in Sources */ = {isa = PBXBuildFile; fileRef = F79ED5505CD092A3799DEFF9 /* SampleLoop.swift */; };
+		58E1F98B8E83BD6573CEE49E /* AnalogOscillatorShape.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFEFFBF2B06BF6C82FC2A9E5 /* AnalogOscillatorShape.swift */; };
 		5B5994EAA1FFD0A75B5BEF28 /* HostedSynthAudioUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90FDCA39ADD12521EDCA6283 /* HostedSynthAudioUnit.swift */; };
+		5D0914BAB48946DE16C6BF0D /* SampleLoop.swift in Sources */ = {isa = PBXBuildFile; fileRef = F79ED5505CD092A3799DEFF9 /* SampleLoop.swift */; };
 		5D717F92D26746E29075352B /* SharedPerformancePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E412CC5546765E8E39450515 /* SharedPerformancePanel.swift */; };
+		601C5EE4529A7C3C37156551 /* AnimeMotionResources in Resources */ = {isa = PBXBuildFile; fileRef = 8E271CA5F497CC750CD1904F /* AnimeMotionResources */; };
 		6063A8296B1C68E81F9B3BBF /* ExpressionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE63B30320B28010E7E0A753 /* ExpressionPanel.swift */; };
+		63541A4F2EB7613450B68523 /* SampleLoopPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9E6972514700D00F44C859C /* SampleLoopPanel.swift */; };
 		63D7CA4AADCCB688E2907112 /* MetalPanelRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D19DF77B5768DBCA362AC61D /* MetalPanelRenderer.swift */; };
 		6561A08CFB398725307F0CD5 /* MIDIInputState.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3CCBAA3CB9D49DDFEEA4AC1 /* MIDIInputState.swift */; };
 		6A52151F3F08FCCE69507036 /* ExpressionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE63B30320B28010E7E0A753 /* ExpressionPanel.swift */; };
 		704038C572493BE567F7B452 /* EffectsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 826AC7041428DB53C66346C8 /* EffectsController.swift */; };
+		71248F7ED77333277E9160ED /* StandaloneAudioRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20EC268147047D60E1DC11B5 /* StandaloneAudioRecovery.swift */; };
 		71AEF2EA83FEFDB41D1EA22D /* EffectsGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 779C701F0A44D93E97379C92 /* EffectsGraph.swift */; };
 		73510DF82BE527A428377104 /* EffectsPatchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDF2866221A6A91A1B200F7 /* EffectsPatchView.swift */; };
 		736A6672A3D66134FF5557F4 /* Synth05AU-macOS.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2FE8BA24843F6B5DFBA482B0 /* Synth05AU-macOS.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		7613FBDFB0FDC650CB08902E /* Rev3Parameters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7101575AD64A7D07B2C01152 /* Rev3Parameters.swift */; };
 		7632CEFC6DB029438453F992 /* EffectsGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 779C701F0A44D93E97379C92 /* EffectsGraph.swift */; };
+		7A1CD21E5D2DC25CEB9CFA69 /* AnalogOscillatorShape.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFEFFBF2B06BF6C82FC2A9E5 /* AnalogOscillatorShape.swift */; };
 		7A8EF6AB3D9CF5B7D06B04DE /* SynthEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E723EA64BDF055B0B0E74E6A /* SynthEngine.swift */; };
+		7B3988851902A918566C6FE2 /* StandaloneAudioRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20EC268147047D60E1DC11B5 /* StandaloneAudioRecovery.swift */; };
+		8035E08FACB78A90C9D83DDB /* SampleLoopPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9E6972514700D00F44C859C /* SampleLoopPanel.swift */; };
 		8247E081D8707B28828A9440 /* MetalPanelRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D19DF77B5768DBCA362AC61D /* MetalPanelRenderer.swift */; };
 		82F14CFB6CFD2790C1527F75 /* HostedSynthAudioUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90FDCA39ADD12521EDCA6283 /* HostedSynthAudioUnit.swift */; };
+		8401FD0781F6DB14976E91C0 /* StandaloneAudioRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20EC268147047D60E1DC11B5 /* StandaloneAudioRecovery.swift */; };
 		851474E5198355A5E12EA1A5 /* EffectsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 826AC7041428DB53C66346C8 /* EffectsController.swift */; };
 		8782D7D1B076283DC497123A /* EffectsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74ABC575579BD8C11E85C6D6 /* EffectsViews.swift */; };
 		8AFBF533FAABECA52A738796 /* Rev3Parameters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7101575AD64A7D07B2C01152 /* Rev3Parameters.swift */; };
 		8E313055C20711255A286430 /* MetalPanelRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D19DF77B5768DBCA362AC61D /* MetalPanelRenderer.swift */; };
+		9155E6CCEA245EE9A3D46F22 /* AnimeMotionResources in Resources */ = {isa = PBXBuildFile; fileRef = 8E271CA5F497CC750CD1904F /* AnimeMotionResources */; };
 		967F58DBA85B22F6624EB136 /* SynthApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71A5FC9DDFF9048D2A1536E1 /* SynthApp.swift */; };
+		97164086E8C1F272027475F6 /* InterfaceMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF82F018E6FCEE61E5FE3AA4 /* InterfaceMotion.swift */; };
 		974AAEDB6BFD5F3FD326EE5A /* MIDIInputState.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3CCBAA3CB9D49DDFEEA4AC1 /* MIDIInputState.swift */; };
 		9B52175E5AC6E2790047D436 /* ProphetCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 159FB94714E01C9E06DB2E12 /* ProphetCore.swift */; };
 		9B8830BF64D4AA04DB1E86E8 /* HostedSynthAudioUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90FDCA39ADD12521EDCA6283 /* HostedSynthAudioUnit.swift */; };
@@ -66,17 +81,23 @@
 		AD41551882A6CF6D838F90E9 /* EffectsPatchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDF2866221A6A91A1B200F7 /* EffectsPatchView.swift */; };
 		B5EDDAB5A239DFA73C7BBE72 /* ExpressionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE63B30320B28010E7E0A753 /* ExpressionPanel.swift */; };
 		B76E90C64BC1372F3C2591B2 /* InstrumentPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A6A2FE23C77B5DF43B12D40 /* InstrumentPanel.swift */; };
+		B859959E235017157500DA48 /* SampleLoopPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9E6972514700D00F44C859C /* SampleLoopPanel.swift */; };
+		B8D5E7605DF627A99D07C2EC /* StandaloneAudioRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20EC268147047D60E1DC11B5 /* StandaloneAudioRecovery.swift */; };
 		B95C4EAD1DA8C65188148F4E /* ProphetCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 159FB94714E01C9E06DB2E12 /* ProphetCore.swift */; };
 		BE252A75F7AD37BEF1D66985 /* InstrumentPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A6A2FE23C77B5DF43B12D40 /* InstrumentPanel.swift */; };
 		C18B6DA01BEAE7E0713310E8 /* EffectsDSP.swift in Sources */ = {isa = PBXBuildFile; fileRef = C43668D8B7739D897A432F58 /* EffectsDSP.swift */; };
 		C3D64A5DB7CB6B172E72F354 /* InstrumentChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74941BDFD071F04C0E31EF34 /* InstrumentChrome.swift */; };
 		CC74C3332CDDD142563A1923 /* InstrumentChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74941BDFD071F04C0E31EF34 /* InstrumentChrome.swift */; };
 		CDB2EB02D209068132C2B670 /* EffectsGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 779C701F0A44D93E97379C92 /* EffectsGraph.swift */; };
+		D5DF5C7918A6BF82F86BEF29 /* InterfaceMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF82F018E6FCEE61E5FE3AA4 /* InterfaceMotion.swift */; };
 		D946FEFECE4DBA1EB16CD9EB /* EffectsDSP.swift in Sources */ = {isa = PBXBuildFile; fileRef = C43668D8B7739D897A432F58 /* EffectsDSP.swift */; };
 		DA1AED5A3C0DB17E8B60A299 /* Rev3Parameters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7101575AD64A7D07B2C01152 /* Rev3Parameters.swift */; };
+		DAE7F5817CDE35D64EAAEAED /* AnimeMotionResources in Resources */ = {isa = PBXBuildFile; fileRef = 8E271CA5F497CC750CD1904F /* AnimeMotionResources */; };
 		E275067FE7549EED93BD6330 /* EffectsPatchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDF2866221A6A91A1B200F7 /* EffectsPatchView.swift */; };
 		E57A2839E0D7E9105FC857A1 /* MasterVolumeControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03C727D57E20F3A0925BC69C /* MasterVolumeControl.swift */; };
+		E67814BE97C0281E7BB6E156 /* SampleLoopPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9E6972514700D00F44C859C /* SampleLoopPanel.swift */; };
 		E7730D33F30048C3290D1A0B /* AudioUnitViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0682314394E672C356E10F56 /* AudioUnitViewController.swift */; };
+		EA43847475361802D6A39422 /* AnalogOscillatorShape.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFEFFBF2B06BF6C82FC2A9E5 /* AnalogOscillatorShape.swift */; };
 		ECC260F8C2716D4BA25826CA /* ExpressionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE63B30320B28010E7E0A753 /* ExpressionPanel.swift */; };
 		EF1F80D1A20290B1994E8E28 /* ProphetCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 159FB94714E01C9E06DB2E12 /* ProphetCore.swift */; };
 		EF7DED99A0291D896970ECBF /* SharedPerformancePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E412CC5546765E8E39450515 /* SharedPerformancePanel.swift */; };
@@ -84,8 +105,11 @@
 		F0EAA99F36DD1ADA6B32641F /* SynthApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71A5FC9DDFF9048D2A1536E1 /* SynthApp.swift */; };
 		F416FCE630D4C38B5F650F4E /* MasterVolumeControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03C727D57E20F3A0925BC69C /* MasterVolumeControl.swift */; };
 		F55F39E483BF28784E7AD886 /* SynthEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E723EA64BDF055B0B0E74E6A /* SynthEngine.swift */; };
+		F6B488788342AA0C19A4565D /* AnalogOscillatorShape.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFEFFBF2B06BF6C82FC2A9E5 /* AnalogOscillatorShape.swift */; };
 		F74EC847D2901E942A0E57CA /* MetalPanelRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D19DF77B5768DBCA362AC61D /* MetalPanelRenderer.swift */; };
 		F882D01879BAAA9E2854F29B /* InstrumentChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74941BDFD071F04C0E31EF34 /* InstrumentChrome.swift */; };
+		F9C5914F66B67F6DF095698C /* InterfaceMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF82F018E6FCEE61E5FE3AA4 /* InterfaceMotion.swift */; };
+		FE9F18D29B4C887F1949D880 /* SampleLoop.swift in Sources */ = {isa = PBXBuildFile; fileRef = F79ED5505CD092A3799DEFF9 /* SampleLoop.swift */; };
 		FF06E6A2DBC4C2CC7EA250F4 /* MIDIInputState.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3CCBAA3CB9D49DDFEEA4AC1 /* MIDIInputState.swift */; };
 /* End PBXBuildFile section */
 
@@ -135,6 +159,7 @@
 		03C727D57E20F3A0925BC69C /* MasterVolumeControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasterVolumeControl.swift; sourceTree = "<group>"; };
 		0682314394E672C356E10F56 /* AudioUnitViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioUnitViewController.swift; sourceTree = "<group>"; };
 		159FB94714E01C9E06DB2E12 /* ProphetCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProphetCore.swift; sourceTree = "<group>"; };
+		20EC268147047D60E1DC11B5 /* StandaloneAudioRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandaloneAudioRecovery.swift; sourceTree = "<group>"; };
 		2FE8BA24843F6B5DFBA482B0 /* Synth05AU-macOS.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "Synth05AU-macOS.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		3030BB295C442E628586A96A /* Synth05-macOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Synth05-macOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		4A6A2FE23C77B5DF43B12D40 /* InstrumentPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstrumentPanel.swift; sourceTree = "<group>"; };
@@ -147,7 +172,9 @@
 		779C701F0A44D93E97379C92 /* EffectsGraph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectsGraph.swift; sourceTree = "<group>"; };
 		826AC7041428DB53C66346C8 /* EffectsController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectsController.swift; sourceTree = "<group>"; };
 		8BDF2866221A6A91A1B200F7 /* EffectsPatchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectsPatchView.swift; sourceTree = "<group>"; };
+		8E271CA5F497CC750CD1904F /* AnimeMotionResources */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AnimeMotionResources; path = Sources/SynthApp/AnimeMotionResources; sourceTree = SOURCE_ROOT; };
 		90FDCA39ADD12521EDCA6283 /* HostedSynthAudioUnit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostedSynthAudioUnit.swift; sourceTree = "<group>"; };
+		BF82F018E6FCEE61E5FE3AA4 /* InterfaceMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceMotion.swift; sourceTree = "<group>"; };
 		C00296050BB0761C8E158584 /* Synth05-iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "Synth05-iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		C3D27F69A608C81BC5B6993B /* MIDIInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDIInput.swift; sourceTree = "<group>"; };
 		C43668D8B7739D897A432F58 /* EffectsDSP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectsDSP.swift; sourceTree = "<group>"; };
@@ -156,12 +183,16 @@
 		E3CCBAA3CB9D49DDFEEA4AC1 /* MIDIInputState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDIInputState.swift; sourceTree = "<group>"; };
 		E412CC5546765E8E39450515 /* SharedPerformancePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedPerformancePanel.swift; sourceTree = "<group>"; };
 		E723EA64BDF055B0B0E74E6A /* SynthEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SynthEngine.swift; sourceTree = "<group>"; };
+		F79ED5505CD092A3799DEFF9 /* SampleLoop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleLoop.swift; sourceTree = "<group>"; };
+		F9E6972514700D00F44C859C /* SampleLoopPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleLoopPanel.swift; sourceTree = "<group>"; };
+		FFEFFBF2B06BF6C82FC2A9E5 /* AnalogOscillatorShape.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalogOscillatorShape.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
 		080D55F406E72B68144AEB10 /* SynthApp */ = {
 			isa = PBXGroup;
 			children = (
+				FFEFFBF2B06BF6C82FC2A9E5 /* AnalogOscillatorShape.swift */,
 				826AC7041428DB53C66346C8 /* EffectsController.swift */,
 				C43668D8B7739D897A432F58 /* EffectsDSP.swift */,
 				779C701F0A44D93E97379C92 /* EffectsGraph.swift */,
@@ -171,6 +202,7 @@
 				90FDCA39ADD12521EDCA6283 /* HostedSynthAudioUnit.swift */,
 				74941BDFD071F04C0E31EF34 /* InstrumentChrome.swift */,
 				4A6A2FE23C77B5DF43B12D40 /* InstrumentPanel.swift */,
+				BF82F018E6FCEE61E5FE3AA4 /* InterfaceMotion.swift */,
 				03C727D57E20F3A0925BC69C /* MasterVolumeControl.swift */,
 				D19DF77B5768DBCA362AC61D /* MetalPanelRenderer.swift */,
 				C3D27F69A608C81BC5B6993B /* MIDIInput.swift */,
@@ -178,7 +210,10 @@
 				58693F3FC3AFBECA563DADB1 /* PatchNodeCard.swift */,
 				159FB94714E01C9E06DB2E12 /* ProphetCore.swift */,
 				7101575AD64A7D07B2C01152 /* Rev3Parameters.swift */,
+				F79ED5505CD092A3799DEFF9 /* SampleLoop.swift */,
+				F9E6972514700D00F44C859C /* SampleLoopPanel.swift */,
 				E412CC5546765E8E39450515 /* SharedPerformancePanel.swift */,
+				20EC268147047D60E1DC11B5 /* StandaloneAudioRecovery.swift */,
 				71A5FC9DDFF9048D2A1536E1 /* SynthApp.swift */,
 				E723EA64BDF055B0B0E74E6A /* SynthEngine.swift */,
 			);
@@ -200,6 +235,7 @@
 		820A2921F6781C112F70FEFA = {
 			isa = PBXGroup;
 			children = (
+				8E271CA5F497CC750CD1904F /* AnimeMotionResources */,
 				080D55F406E72B68144AEB10 /* SynthApp */,
 				C60AAD5BA59FC2FD6F8F25BC /* SynthAudioUnit */,
 				417E2E3E24E15617C30F18DA /* Products */,
@@ -223,6 +259,7 @@
 			buildConfigurationList = 0C49DA39E5E565F44FA7A2D6 /* Build configuration list for PBXNativeTarget "Synth05AU-macOS" */;
 			buildPhases = (
 				284F06A658E183EF50329C84 /* Sources */,
+				6A681AC72F34E794BE76E112 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -240,6 +277,7 @@
 			buildConfigurationList = 8318821580B38C304A39B4BF /* Build configuration list for PBXNativeTarget "Synth05-macOS" */;
 			buildPhases = (
 				3BB5BF6A04B5FB38A8ECC056 /* Sources */,
+				359A14034FE79377D3D6715B /* Resources */,
 				739AE2B67B1A3850B718B0C5 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
@@ -259,6 +297,7 @@
 			buildConfigurationList = D1F99DE20E68B4A7EB5DEA93 /* Build configuration list for PBXNativeTarget "Synth05-iOS" */;
 			buildPhases = (
 				FCDA5F8418745812CFF43310 /* Sources */,
+				159A5ECACAAFD86220C4D1A9 /* Resources */,
 				5822F7467D00B60C941FCDA4 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
@@ -278,6 +317,7 @@
 			buildConfigurationList = D9E67715D144F2F3092F9CF8 /* Build configuration list for PBXNativeTarget "Synth05AU-iOS" */;
 			buildPhases = (
 				166FA3EA9A48CF51A9479A15 /* Sources */,
+				73C52CB616849415B62F5B88 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -335,11 +375,47 @@
 		};
 /* End PBXProject section */
 
+/* Begin PBXResourcesBuildPhase section */
+		159A5ECACAAFD86220C4D1A9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9155E6CCEA245EE9A3D46F22 /* AnimeMotionResources in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		359A14034FE79377D3D6715B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				601C5EE4529A7C3C37156551 /* AnimeMotionResources in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6A681AC72F34E794BE76E112 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				51334C966105E2AC785E8441 /* AnimeMotionResources in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		73C52CB616849415B62F5B88 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DAE7F5817CDE35D64EAAEAED /* AnimeMotionResources in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		166FA3EA9A48CF51A9479A15 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F6B488788342AA0C19A4565D /* AnalogOscillatorShape.swift in Sources */,
 				4C84AABA69DE7A65C7E69D21 /* AudioUnitViewController.swift in Sources */,
 				203DB71AD377575E32E0F14D /* EffectsController.swift in Sources */,
 				0EF9BD22B2DE6C69D7C50F6A /* EffectsDSP.swift in Sources */,
@@ -350,6 +426,7 @@
 				82F14CFB6CFD2790C1527F75 /* HostedSynthAudioUnit.swift in Sources */,
 				C3D64A5DB7CB6B172E72F354 /* InstrumentChrome.swift in Sources */,
 				B76E90C64BC1372F3C2591B2 /* InstrumentPanel.swift in Sources */,
+				2E400D9F7D4FD2CA0F058F27 /* InterfaceMotion.swift in Sources */,
 				1C834F8B4024B514561D1538 /* MIDIInput.swift in Sources */,
 				974AAEDB6BFD5F3FD326EE5A /* MIDIInputState.swift in Sources */,
 				E57A2839E0D7E9105FC857A1 /* MasterVolumeControl.swift in Sources */,
@@ -357,7 +434,10 @@
 				05AFAE1BD20FE0CA01DDE860 /* PatchNodeCard.swift in Sources */,
 				9B52175E5AC6E2790047D436 /* ProphetCore.swift in Sources */,
 				DA1AED5A3C0DB17E8B60A299 /* Rev3Parameters.swift in Sources */,
+				5D0914BAB48946DE16C6BF0D /* SampleLoop.swift in Sources */,
+				63541A4F2EB7613450B68523 /* SampleLoopPanel.swift in Sources */,
 				06697106795457BAC1E95363 /* SharedPerformancePanel.swift in Sources */,
+				B8D5E7605DF627A99D07C2EC /* StandaloneAudioRecovery.swift in Sources */,
 				4E6062109540CC1CDB84F6CC /* SynthApp.swift in Sources */,
 				F050B9262C72CB1F1C2577F0 /* SynthEngine.swift in Sources */,
 			);
@@ -367,6 +447,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				7A1CD21E5D2DC25CEB9CFA69 /* AnalogOscillatorShape.swift in Sources */,
 				E7730D33F30048C3290D1A0B /* AudioUnitViewController.swift in Sources */,
 				704038C572493BE567F7B452 /* EffectsController.swift in Sources */,
 				16837014F2FAC65759F2167F /* EffectsDSP.swift in Sources */,
@@ -377,6 +458,7 @@
 				A2D4EFBAF7EE46603C9BC92D /* HostedSynthAudioUnit.swift in Sources */,
 				F882D01879BAAA9E2854F29B /* InstrumentChrome.swift in Sources */,
 				AA66CA424C38FFEAECBB5279 /* InstrumentPanel.swift in Sources */,
+				D5DF5C7918A6BF82F86BEF29 /* InterfaceMotion.swift in Sources */,
 				3D8F1536EC6BA281B8B8D00D /* MIDIInput.swift in Sources */,
 				6561A08CFB398725307F0CD5 /* MIDIInputState.swift in Sources */,
 				04A376B1E8A881D9A98F7826 /* MasterVolumeControl.swift in Sources */,
@@ -384,7 +466,10 @@
 				4EDED3B9AE8F348B9A25D4AF /* PatchNodeCard.swift in Sources */,
 				B95C4EAD1DA8C65188148F4E /* ProphetCore.swift in Sources */,
 				085E6EF80BF3E2FF290C8F6D /* Rev3Parameters.swift in Sources */,
+				260C2EBECD42AAB84AB8A82D /* SampleLoop.swift in Sources */,
+				8035E08FACB78A90C9D83DDB /* SampleLoopPanel.swift in Sources */,
 				EF7DED99A0291D896970ECBF /* SharedPerformancePanel.swift in Sources */,
+				7B3988851902A918566C6FE2 /* StandaloneAudioRecovery.swift in Sources */,
 				F0EAA99F36DD1ADA6B32641F /* SynthApp.swift in Sources */,
 				F55F39E483BF28784E7AD886 /* SynthEngine.swift in Sources */,
 			);
@@ -394,6 +479,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				58E1F98B8E83BD6573CEE49E /* AnalogOscillatorShape.swift in Sources */,
 				851474E5198355A5E12EA1A5 /* EffectsController.swift in Sources */,
 				C18B6DA01BEAE7E0713310E8 /* EffectsDSP.swift in Sources */,
 				71AEF2EA83FEFDB41D1EA22D /* EffectsGraph.swift in Sources */,
@@ -403,6 +489,7 @@
 				9B8830BF64D4AA04DB1E86E8 /* HostedSynthAudioUnit.swift in Sources */,
 				CC74C3332CDDD142563A1923 /* InstrumentChrome.swift in Sources */,
 				1CFE7FE6FD7E336B2E1D3C0B /* InstrumentPanel.swift in Sources */,
+				97164086E8C1F272027475F6 /* InterfaceMotion.swift in Sources */,
 				3F96422784E3D170576F3B90 /* MIDIInput.swift in Sources */,
 				347D03B2CC42DEFD6B5F5CD0 /* MIDIInputState.swift in Sources */,
 				F416FCE630D4C38B5F650F4E /* MasterVolumeControl.swift in Sources */,
@@ -410,7 +497,10 @@
 				49D17348F03E49E48CAC4259 /* PatchNodeCard.swift in Sources */,
 				EF1F80D1A20290B1994E8E28 /* ProphetCore.swift in Sources */,
 				8AFBF533FAABECA52A738796 /* Rev3Parameters.swift in Sources */,
+				FE9F18D29B4C887F1949D880 /* SampleLoop.swift in Sources */,
+				B859959E235017157500DA48 /* SampleLoopPanel.swift in Sources */,
 				5D717F92D26746E29075352B /* SharedPerformancePanel.swift in Sources */,
+				8401FD0781F6DB14976E91C0 /* StandaloneAudioRecovery.swift in Sources */,
 				967F58DBA85B22F6624EB136 /* SynthApp.swift in Sources */,
 				7A8EF6AB3D9CF5B7D06B04DE /* SynthEngine.swift in Sources */,
 			);
@@ -420,6 +510,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				EA43847475361802D6A39422 /* AnalogOscillatorShape.swift in Sources */,
 				A8340B9B195C0CCBC6FBA670 /* EffectsController.swift in Sources */,
 				D946FEFECE4DBA1EB16CD9EB /* EffectsDSP.swift in Sources */,
 				38C42D6ADBF4DD763C00F3A2 /* EffectsGraph.swift in Sources */,
@@ -429,6 +520,7 @@
 				5B5994EAA1FFD0A75B5BEF28 /* HostedSynthAudioUnit.swift in Sources */,
 				50501CAA1F374A2E3EF26DC2 /* InstrumentChrome.swift in Sources */,
 				BE252A75F7AD37BEF1D66985 /* InstrumentPanel.swift in Sources */,
+				F9C5914F66B67F6DF095698C /* InterfaceMotion.swift in Sources */,
 				1C4140E9FF4D3CA967D46AD9 /* MIDIInput.swift in Sources */,
 				FF06E6A2DBC4C2CC7EA250F4 /* MIDIInputState.swift in Sources */,
 				0C426A94E29F76CCFCC934D4 /* MasterVolumeControl.swift in Sources */,
@@ -436,7 +528,10 @@
 				32EDF13BF37E80667E414EBF /* PatchNodeCard.swift in Sources */,
 				4ED690C7CADECCB6CC5B631A /* ProphetCore.swift in Sources */,
 				7613FBDFB0FDC650CB08902E /* Rev3Parameters.swift in Sources */,
+				5737307A1980ED00131890C0 /* SampleLoop.swift in Sources */,
+				E67814BE97C0281E7BB6E156 /* SampleLoopPanel.swift in Sources */,
 				2BEC292A288A9E2855D78931 /* SharedPerformancePanel.swift in Sources */,
+				71248F7ED77333277E9160ED /* StandaloneAudioRecovery.swift in Sources */,
 				4D8D49D748EA0103348E98C8 /* SynthApp.swift in Sources */,
 				9FBEC2046C80CE31176253C9 /* SynthEngine.swift in Sources */,
 			);
@@ -548,7 +643,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -565,7 +660,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = SYNTH/05;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.0.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = SYNTH05;
@@ -610,7 +705,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -633,7 +728,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = SYNTH/05;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.0.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
