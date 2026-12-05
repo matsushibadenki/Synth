@@ -1,0 +1,84 @@
+{
+  "sample_rate": 48000,
+  "frames": 2678272,
+  "tap_timestamp_gaps": 0,
+  "requested_midi_notes": [
+    48,
+    52,
+    55,
+    59,
+    60,
+    64,
+    67,
+    71
+  ],
+  "switches": [
+    {
+      "approximate_window_seconds": [
+        26.224,
+        27.608
+      ],
+      "slope_db_oct": 12,
+      "minimum_10ms_rms": 0.03121068140212375,
+      "silent_10ms_windows": 0,
+      "peak_sample_step": 0.13029013946652412
+    },
+    {
+      "approximate_window_seconds": [
+        28.314,
+        29.457
+      ],
+      "slope_db_oct": 24,
+      "minimum_10ms_rms": 0.03207547771074575,
+      "silent_10ms_windows": 0,
+      "peak_sample_step": 0.1372569501399994
+    },
+    {
+      "approximate_window_seconds": [
+        30.158,
+        31.333
+      ],
+      "slope_db_oct": 12,
+      "minimum_10ms_rms": 0.03434193493942543,
+      "silent_10ms_windows": 0,
+      "peak_sample_step": 0.1340208724141121
+    },
+    {
+      "approximate_window_seconds": [
+        32.036,
+        33.232
+      ],
+      "slope_db_oct": 24,
+      "minimum_10ms_rms": 0.0312991103639715,
+      "silent_10ms_windows": 0,
+      "peak_sample_step": 0.1377881057560444
+    }
+  ],
+  "steady_windows": [
+    {
+      "minimum_10ms_rms": 0.04834945244077696,
+      "silent_10ms_windows": 0,
+      "peak_sample_step": 0.13582823798060417
+    },
+    {
+      "minimum_10ms_rms": 0.031229069209677083,
+      "silent_10ms_windows": 0,
+      "peak_sample_step": 0.10657292604446411
+    },
+    {
+      "minimum_10ms_rms": 0.04698924804370863,
+      "silent_10ms_windows": 0,
+      "peak_sample_step": 0.1286594420671463
+    },
+    {
+      "minimum_10ms_rms": 0.03228621003280605,
+      "silent_10ms_windows": 0,
+      "peak_sample_step": 0.08505708165466785
+    },
+    {
+      "minimum_10ms_rms": 0.03164482042028788,
+      "silent_10ms_windows": 0,
+      "peak_sample_step": 0.09241441078484058
+    }
+  ]
+}

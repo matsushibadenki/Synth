@@ -71,6 +71,11 @@ private func midiEvent(_ time:Int64,_ status:UInt8,_ a:UInt8,_ b:UInt8)->AURende
         b.unit.fullState = a.unit.fullState
         check(b.unit.parameterStorage.snapshot().spectral == spectralPreset.spectral, "AU state must restore spectral presets")
         check(b.unit.parameterStorage.snapshot().expression.enabled)
+        var slopeEdit = a.unit.parameterStorage.snapshot()
+        slopeEdit.mainFilterSlope = .db12
+        a.unit.applyUIParameters(slopeEdit)
+        b.unit.fullState = a.unit.fullState
+        check(b.unit.parameterStorage.snapshot().mainFilterSlope == .db12, "AU state must retain the main filter slope")
         let original=b.unit.parameterStorage.snapshot()
         b.unit.fullState=["synth05.version":1,"synth05.parameters":Data([0])]
         check(b.unit.parameterStorage.snapshot()==original,"Invalid state must be rejected without partial edits")

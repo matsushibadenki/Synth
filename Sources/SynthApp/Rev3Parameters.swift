@@ -2,7 +2,15 @@ import Foundation
 
 // Original Prophet-5 Rev3: 24 programmable potentiometers and 22 switches.
 // Source: Sequential CM1000D (2/82), sections 2 and 6-7, pp. 6-5–6-6.
+enum MainFilterSlope: Int, Codable, CaseIterable {
+    case db12 = 12
+    case db24 = 24
+}
+
 struct SynthParameters: Codable, Equatable {
+    // Missing in older programs and AU states, which use the four-pole output.
+    var mainFilterSlope: MainFilterSlope?
+
     var sampleLoop: SampleLoop?
     var expression = ExpressionParameters()
     var spectral: SpectralOscillatorSettings?
@@ -163,12 +171,14 @@ enum Rev3 {
 // A program contains exactly the 46 voice settings. Wheels, volume, tuning and
 // A-440 remain live when recalling it, just as on the original instrument.
 struct Rev3Program: Codable, Equatable {
+    var mainFilterSlope: MainFilterSlope?
     var sampleLoop: SampleLoop?
     let version: Int
     var pots: [String: Float]
     var switches: [String: Bool]
     var spectral: SpectralOscillatorSettings?
     init(_ p: SynthParameters) {
+        mainFilterSlope = p.mainFilterSlope
         sampleLoop = p.sampleLoop
         version=1
         spectral=p.expression.enabled ? p.spectral : nil
@@ -179,6 +189,7 @@ struct Rev3Program: Codable, Equatable {
         guard version == 1, Set(pots.keys) == Set(Rev3.knobs.filter(\.programmable).map(\.id)),
               Set(switches.keys) == Set(Rev3.switches.map(\.id)), pots.values.allSatisfy(\.isFinite) else { return nil }
         var result=current
+        result.mainFilterSlope = mainFilterSlope
         result.sampleLoop = sampleLoop
         result.spectral = spectral
         if let spectral, spectral.blend > 0 {

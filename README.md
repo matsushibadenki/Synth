@@ -8,6 +8,18 @@ SwiftUI / Metal / AUAudioUnitによる減算合成シンセです。Rev.2を参�
 A SwiftUI / Metal / AUAudioUnit subtractive synthesizer with Rev.2-inspired filtering and filter envelope response. Classic has five voices. Extended adapts between five and sixteen voices based on render load.
 基于 SwiftUI / Metal / AUAudioUnit 的减法合成器，滤波器与滤波包络参考 Rev.2。Classic 固定为五声部，Extended 根据渲染负载在五至十六声部之间自动调整。
 
+## メインフィルター / Main filter / 主滤波器
+
+![macOS版SYNTH/05のExtended画面。メインフィルターの12／24 dB/oct切り替えを表示。](docs/performance/filter-slope-2026-12-05/synth05-macos.png)
+
+SYNTHタブの「メインフィルター」で12／24 dB/octを選べます。Extendedで8鍵のMIDI入力にSync、Poly-Mod、最大共振、Dimension FXを重ねた48 kHzのMacアプリ出力では、4回の切り替えで無音区間や時刻の欠落は検出されませんでした。96 kHz・64フレームの全FX・16鍵入力では、処理期限超過と時刻欠落がありました。
+
+Choose 12 or 24 dB/oct under Main Filter on the SYNTH tab. The 48 kHz Mac app capture with eight held MIDI notes, Sync, Poly-Mod, maximum resonance and Dimension FX showed no silent windows or timestamp gaps across four switches. The 96 kHz/64-frame device test with all FX and 16 requested notes recorded deadline misses and timestamp gaps.
+
+在 SYNTH 页的主滤波器中选择 12 或 24 dB/oct。Mac 应用以 48 kHz 输出，持续输入八个 MIDI 音符并开启同步、Poly-Mod、最高共振和 Dimension 效果，四次切换均未检测到静音窗口或时间戳缺口。96 kHz／64 帧的设备测试在全部效果及 16 键输入条件下出现了超时和时间戳缺口。
+
+[測定結果 / Measurements / 测量结果](docs/performance/filter-slope-2026-12-05/README.md)
+
 ## サンプルオシレーター / Sample oscillator / 采样振荡器
 
 - SYNTH画面のフォルダーボタンで音声を選ぶか、サンプルオシレーターにファイルをドロップします。波形を見ながら開始・終了と音量を調整し、原音を鳴らすMIDIキーを合わせてください。ループ、逆再生、ループ境界のクロスフェードを切り替えられます。音声と編集設定はプログラムとAUv3の状態に保存されます。
@@ -15,12 +27,24 @@ A SwiftUI / Metal / AUAudioUnit subtractive synthesizer with Rev.2-inspired filt
 - 在 SYNTH 页点击文件夹按钮或将音频拖入采样振荡器。对照波形设置起点、终点、音量及原音 MIDI 键，可切换单次播放、循环、倒放及循环交叉淡化。音色存储和 AUv3 状态均保存音频及编辑设置。
 
 
-## 現在のROADMAP / Current roadmap / 当前路线图（2026-12-03）
+## 現在のROADMAP / Current roadmap / 当前路线图（2026-12-05）
 
 次の優先順位はこの節を参照してください。下の各節には実装履歴と測定条件を残しています。
 Use this section for current priorities; subsequent milestones retain implementation history and measurement conditions.
 当前优先级见本节，后续阶段保留实现历史与测量条件。
 
+- 🟠 [Next] 96 kHz・64フレームで全FXと多音を重ねたときの出力時刻欠落を切り分ける。メインフィルター切り替え前後の波形と、デバイスの時刻欠落をそれぞれ測定する。
+  Investigate output timestamp gaps at 96 kHz/64 frames with all FX and high polyphony. Check the switching waveform and device timestamp continuity independently.
+  排查 96 kHz／64 帧下高复音及全部效果导致的输出时间戳缺口，分别测量切换波形和设备时间戳的连续性。
+- 🟢 [Done] SYNTHのメインフィルターに12／24 dB/octを追加。4段回路の第2段と第4段の出力を短くクロスフェードし、切り替え時に共振帰還とコンデンサー状態を引き継ぐ。音色メモリとAUv3状態に保存され、旧データは24 dB/octで読み込む。
+  The main filter switches between 12 and 24 dB/oct by crossfading the second and fourth taps. The same capacitor state and resonance feedback continue through the switch. Program memory and AUv3 recall the setting, with 24 dB/oct as the legacy default.
+  主滤波器可在 12 和 24 dB/oct 间切换，对第二级与第四级输出进行短交叉淡化，沿用电容状态和共振反馈。音色记忆与 AUv3 保存该设置，旧数据默认使用 24 dB/oct。
+- 🟢 [Done] 24 dB/octの4段積分と共振帰還を保ち、プリワープ済みカットオフ係数をレンダー資源の確保時に計算。VCOの固定ピッチ計算をレンダー区間ごとにまとめ、VCAに差動対を近似した電流制限を採用。96 kHz／64フレームのExtended試験で、CPU時間の中央値は0.314→0.293 ms。16鍵入力・全FXの小音量実出力では、16秒間の23,980コールバックで期限超過、時刻欠落、押鍵中の無音ブロックは0。
+  Preserved the four-pole solve and resonance path, precomputed the prewarped cutoff lookup, and hoisted fixed VCO pitch calculations out of the sample loop. The VCA uses a differential-pair current approximation. At 96 kHz/64 frames, Extended offline median CPU time dropped from 0.314 to 0.293 ms. In 16 seconds of low-level device output with all FX and 16 requested notes, 23,980 measured callbacks had zero deadline misses, timestamp gaps, or silent held-note blocks.
+  保留四极滤波器的积分与共振求解，预计算截止频率系数，将 VCO 固定音高运算移出逐样本循环，并采用差分对电流近似的 VCA。在 96 kHz／64 帧的 Extended 离线测试中，CPU 时间中位数由 0.314 降至 0.293 ms。全部效果开启、输入 16 键的 16 秒低音量设备输出中，23,980 次回调无超时、时间戳缺口或按键静音块。
+- 🟢 [Done] 24 dB/octの4段フィルターでコンデンサー電圧と電流を個別に保持し、カットオフを各内部サンプル区間で一定として台形積分を更新。高共振と急なカットオフ変化を組み合わせた回帰試験で、Rev.2モデルの更新式に対する最大残差は `9.54e-7`。
+  The four-pole 24 dB/oct filter stores capacitor voltage and current separately and integrates with a held cutoff coefficient over each oversampled interval. The Rev.2 voicing’s maximum update-equation residual was `9.54e-7` under abrupt cutoff changes and high resonance.
+  24 dB/oct 四极滤波器分别保存电容电压和电流，并在每个过采样区间以恒定截止系数执行梯形积分。Rev.2 模型在截止频率突变和高共振测试中的最大更新残差为 `9.54e-7`。
 - 🟢 [Done] Anime.js 5.0.0の曲線をタブ遷移、音色管理の開閉、FX切替、ボタンとパッチノードの反応に使用。アプリとAUv3に同梱し、視差効果を減らす設定に対応。
   Anime.js 5.0.0 curves drive workspace transitions, the programmer, FX selection, and button and patch node feedback. The app and AUv3 bundle the engine and respect Reduce Motion.
   选项卡、音色管理、效果切换、按钮与路由节点反馈使用 Anime.js 5.0.0 曲线。应用与 AUv3 内置该引擎，并遵循“减弱动态效果”设置。

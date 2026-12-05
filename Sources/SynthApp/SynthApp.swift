@@ -149,6 +149,7 @@ struct ContentView: View {
         case .synth:
             SampleLoopPanel(patch: $parameters.sampleLoop, changed: apply)
             expressionPanel
+            mainFilterSlopeSelector
             InstrumentPanel(controls: controls, switches: switches, enabled: engine.isRunning,
                             changed: apply, onUnavailable: { showEditor = true })
             DisclosureGroup(isExpanded: $showEditor) {
@@ -184,6 +185,32 @@ struct ContentView: View {
         case .patch:
             EffectsPatchView(rack: engine.effects, editEffect: openEffect)
         }
+    }
+
+    private var mainFilterSlopeSelector: some View {
+        let selected = parameters.mainFilterSlope ?? .db24
+        return HStack(spacing: 6) {
+            Text(instrumentText("MAIN FILTER", "メインフィルター", "主滤波器"))
+                .font(InstrumentFinish.legend(9))
+                .foregroundStyle(InstrumentFinish.muted)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(MainFilterSlope.allCases, id: \.self) { slope in
+                let title = "\(slope.rawValue) dB/oct"
+                Button {
+                    parameters.mainFilterSlope = slope == .db24 ? nil : slope
+                    apply()
+                } label: {
+                    Text(title).fixedSize().padding(.horizontal, 8).frame(minHeight: 32)
+                }
+                .buttonStyle(HardwareButtonStyle(selected: selected == slope))
+                .help(instrumentText("Set main filter to \(title)", "メインフィルターを \(title) に設定",
+                                     "将主滤波器设为 \(title)"))
+                .accessibilityAddTraits(selected == slope ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
     }
 
     private func performanceKeyboard(width: CGFloat, height: CGFloat) -> some View {

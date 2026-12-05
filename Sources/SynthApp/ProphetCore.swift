@@ -224,6 +224,11 @@ struct LadderColorFilter {
     mutating func process(_ input: Float,cutoff: Float,resonance: Float,drive: Float,
                           feedback: Float,slope: Float,sampleRate: Float, sharedTangent: Float? = nil) -> Float {
         let g = sharedTangent ?? tanf(.pi*min(sampleRate*0.2,max(5,cutoff))/sampleRate)
+        return process(input, tangent: g, resonance: resonance, drive: drive, feedback: feedback, slope: slope)
+    }
+
+    @inline(__always) mutating func process(_ input: Float, tangent g: Float, resonance: Float, drive: Float,
+                                            feedback: Float, slope: Float) -> Float {
         let G=g/(1+g), G2=G*G, G3=G2*G, G4=G2*G2
         let memory=(G3*state.x+G2*state.y+G*state.z+state.w)/(1+g)
         let k=ExpressionParameters.unit(resonance)*3.8
@@ -267,12 +272,16 @@ enum AnalogSignalPath {
         // attacks/releases therefore retain more headroom than a full-level tone.
         if envelope == 0 { return 0 }
         let current=input*envelope*gain
-        return tanhf(current*0.35)/0.35
+        // Differential-pair current limit with the previous small-signal
+        // gain and third-order coefficient: 0.35² × 2/3.
+        return current / sqrtf(1 + 0.08166667 * current * current)
     }
 }
 
 private struct CurtisFilter {
-    private var state = SIMD4<Float>.zero
+    private var capacitors = SIMD4<Float>.zero
+    private var previousCurrent = SIMD4<Float>.zero
+    var twoPoleOutput: Float { capacitors.y }
     private let currentCurvature: SIMD4<Float>
     private let resonanceCompensation: Float
 
@@ -285,16 +294,19 @@ private struct CurtisFilter {
 
     mutating func process(_ input: Float, cutoff: Float, resonance: Float, sampleRate: Float, sharedTangent: Float? = nil) -> Float {
         let g = sharedTangent ?? tanf(.pi*min(sampleRate*0.4,max(5,cutoff))/sampleRate)
+        return process(input, tangent: g, resonance: resonance)
+    }
+
+    @inline(__always) mutating func process(_ input: Float, tangent g: Float, resonance: Float) -> Float {
         let k = min(4.5,max(0,resonance)*4.4)
         let drive = AnalogSignalPath.mixer(input) * (1 + resonanceCompensation * k)
-        // Trapezoidal integration of four OTA/capacitor stages:
-        // y[i] = state[i] + g * current(input[i] - y[i]).
-        // The bounded differential-pair current is v/sqrt(1+(1.4*v)^2).
-        // This is a circuit-inspired approximation, not a measured CEM3320 fit.
-        // Solve all poles and resonance together; no frozen per-pole gain or
-        // generic clipper around a linear cascade is required.
-        let G = g/(1+g), G2=G*G
-        let memory=state*(1-G)
+        // Hold the cutoff CV over each integration interval. Both endpoint
+        // currents use the same coefficient, including after a sudden CV step.
+        // Store voltage and unscaled current separately so the previous cutoff
+        // cannot inject its larger integration step into the next interval.
+        let history = capacitors + g * previousCurrent
+        let G = g / (1 + g), G2 = G * G
+        let memory = history * (1 - G)
         let feedback=((memory.x*G+memory.y)*G+memory.z)*G+memory.w
         let u=(drive-k*feedback)/(1+k*G2*G2)
         var y=SIMD4<Float>.zero
@@ -305,8 +317,10 @@ private struct CurtisFilter {
         for _ in 0..<(g > 0.5 ? 4 : 3) {
             let voltage=SIMD4(drive-k*y.w,y.x,y.y,y.z)-y
             let inverse=1/(1+currentCurvature*voltage*voltage).squareRoot()
-            let residual=y-state-g*voltage*inverse
-            let slope=g*inverse*inverse*inverse
+            let current = voltage * inverse
+            let derivative = inverse * inverse * inverse
+            let residual = y - history - g * current
+            let slope = g * derivative
             let inverseDenominator=1/(1+slope)
             let B=slope*inverseDenominator, C = -residual*inverseDenominator
             // Eliminate the lower-bidiagonal Jacobian plus its feedback corner.
@@ -317,11 +331,18 @@ private struct CurtisFilter {
             delta.z=B.z*delta.y+C.z
             delta.w=B.w*delta.z+C.w
             y += delta
-            // Newton's remaining equation error is quadratic in this correction.
-            // Avoid another full solve once the correction reaches the audio noise floor.
-            if max(max(abs(delta.x),abs(delta.y)),max(abs(delta.z),abs(delta.w))) < 0.00002 { break }
+            if max(max(abs(delta.x), abs(delta.y)), max(abs(delta.z), abs(delta.w))) < 0.00002 {
+                // Reuse the Jacobian to recover the current at the accepted
+                // voltage. The remaining error is quadratic in the correction.
+                let voltageChange = SIMD4(-k * delta.w, delta.x, delta.y, delta.z) - delta
+                previousCurrent = current + derivative * voltageChange
+                capacitors = y
+                return y.w
+            }
         }
-        state=2*y-state
+        capacitors = y
+        let voltage = SIMD4(drive - k * y.w, y.x, y.y, y.z) - y
+        previousCurrent = voltage / (1 + currentCurvature * voltage * voltage).squareRoot()
         return y.w
     }
 }
@@ -508,6 +529,7 @@ private struct VoiceState {
     var velocity: Float = 1
     var velocityGain: Float = 1
     var onsetProgress: Float = 1
+    var fixedPitch = SIMD2<Float>(repeating: 261.63)
     var cachedHzA: Float = 261.63
     var cachedHzB: Float = 261.63
     var cachedKeyboardTrack: Float = 0
@@ -543,6 +565,34 @@ private struct VoiceState {
         phaseA.formTruncatingRemainder(dividingBy:2 * .pi)
         phaseB = Double(index+1)*0.56984029*2 * .pi
         phaseB.formTruncatingRemainder(dividingBy:2 * .pi)
+    }
+}
+
+/// Converts normalized cutoff CV directly to prewarped integrator coefficients.
+private struct CutoffCoefficientTable {
+    private static let resolution = 2048
+    private let values: [Float]
+    private let rate: Float
+
+    init(rate: Float) {
+        self.rate = rate
+        values = (0...Self.resolution).map { index in
+            let hz = 20 * powf(1000, Float(index) / Float(Self.resolution))
+            return tanf(.pi * min(rate * 0.2, hz) / rate)
+        }
+    }
+
+    @inline(__always) func coefficients(_ normalized: Float) -> SIMD2<Float> {
+        // At unusually low internal rates the ladder cap intersects the
+        // knob range. Use the exact transfer at that rate to retain its knee.
+        if rate < 100_000 {
+            let hz = 20 * powf(1000, normalized)
+            return SIMD2(tanf(.pi * min(rate * 0.4, hz) / rate), tanf(.pi * min(rate * 0.2, hz) / rate))
+        }
+        let position = normalized * Float(Self.resolution)
+        let index = Int(position)
+        let a = values[index]
+        return SIMD2(repeating: a + (values[index + 1] - a) * (position - Float(index)))
     }
 }
 
@@ -617,7 +667,9 @@ class ProphetLikeAudioUnit: AUAudioUnit {
     let parameterStorage: SharedSynthParameters
     private var renderParameters = SynthParameters()
 
+    private var twoPoleMix: Float = 0
     private var rates = RenderRates(host: 48_000)
+    private var cutoffTable = CutoffCoefficientTable(rate: 384_000)
     private var voices = (0..<ExpressionParameters.maximumVoices).map { VoiceState(index: $0) }
     private var voiceLimit = ExpressionParameters.minimumVoices
     private var polyphony = PolyphonyBudget()
@@ -744,6 +796,7 @@ class ProphetLikeAudioUnit: AUAudioUnit {
     override func allocateRenderResources() throws {
         try super.allocateRenderResources()
         rates = RenderRates(host: Float(outputBus.format.sampleRate))
+        cutoffTable = CutoffCoefficientTable(rate: rates.internalRate)
         polyphony = PolyphonyBudget()
         renderParameters = parameterStorage.snapshot()
         effectsDSP = EffectsRackDSP(sampleRate:rates.host)
@@ -808,12 +861,19 @@ class ProphetLikeAudioUnit: AUAudioUnit {
             }
 
             let rates = self.rates
+            let cutoffTable = self.cutoffTable
             let hostRate = rates.host
             let sr = rates.internalRate
             let sampleRegion = p.sampleLoop.map { SampleRegion($0, rate: sr) }
             let cutoffNormRange: Float = log2f(1000)
+            let expressionTarget = p.expression.amounts
+            let colorTarget = p.expression.colorAmounts
+            let expressionStep = 2 * Float.pi * p.expression.rateHz / hostRate
+            let oscBLowFrequency = p.oscBLowFreqMode ? 0.4 * powf(75, p.oscBFrequency / 48) : 0
             let controlTarget = SIMD8(p.cutoffNorm,p.resonance,p.oscALevel,p.oscBLevel,p.noiseLevel,p.oscAPulseWidth,p.oscBPulseWidth,p.filterEnvAmount)
             let initializeControls = !self.controlsInitialized
+            let twoPoleTarget: Float = p.mainFilterSlope == .db12 ? 1 : 0
+            if initializeControls { self.twoPoleMix = twoPoleTarget }
             let polyTarget=SIMD2(p.polyModFilterEnv,p.polyModOscB)
             if initializeControls {
                 self.smoothedControls=controlTarget; self.smoothedPolyMod=polyTarget
@@ -845,13 +905,23 @@ class ProphetLikeAudioUnit: AUAudioUnit {
             let targetMixGain = 0.18 * sqrtf(8 / Float(max(8, processingMask.nonzeroBitCount)))
             if initializeControls { self.mixGain = targetMixGain }
             for vi in self.voices.indices where processingMask & (1 << vi) != 0 {
-                // A fixed pitch remains constant throughout this render segment.
-                // Keep the glide capacitor at that pitch for the next enabled glide.
-                if !needsGlide {
-                    self.voices[vi].glideHz = self.voices[vi].glide.advance(
-                        target: self.voices[vi].targetHz * tuningRatio, coefficient: glideCoefficient, enabled: false)
-                }
                 let card = self.voices[vi].card
+                if !needsGlide {
+                    // Keyboard scaling and panel tuning stay fixed for the
+                    // segment. The two VCOs share the card's thermal drift.
+                    let hz = self.voices[vi].targetHz * tuningRatio
+                    self.voices[vi].glideHz = self.voices[vi].glide.advance(
+                        target: hz, coefficient: glideCoefficient, enabled: false)
+                    let a = hz * ratioA
+                    let trackB = p.oscBKeyboardTrack ? hz : 261.6256 * tuningRatio
+                    let b = p.oscBLowFreqMode ? oscBLowFrequency * (trackB / 261.6256) : trackB * ratioB
+                    let scaleA = card.scaleError * log2f(max(0.01, a) / 261.6256)
+                    let scaleB = card.scaleError * log2f(max(0.01, b) / 261.6256)
+                    self.voices[vi].fixedPitch = SIMD2(a * exp2f(scaleA / 1200),
+                                                       b * exp2f((p.oscBFineCents + scaleB) / 1200))
+                    self.voices[vi].cachedKeyboardTrack = p.filterKeyboardTrack
+                        ? log2f(max(0.001, hz / 261.6256)) / cutoffNormRange : 0
+                }
                 self.voices[vi].filterCoefficientTarget = EnvelopeCoefficients(
                     attack:p.envAAttack*card.filterTimes.x,decay:p.envADecay*card.filterTimes.y,
                     sustain:p.envASustain+card.filterSustain*p.envASustain*(1-p.envASustain),
@@ -892,6 +962,10 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                             self.spectralBlend = spectralTarget
                         }
                     }
+                    if self.twoPoleMix != twoPoleTarget {
+                        self.twoPoleMix += (twoPoleTarget - self.twoPoleMix) * rates.controlSlew
+                        if abs(twoPoleTarget - self.twoPoleMix) < 0.00001 { self.twoPoleMix = twoPoleTarget }
+                    }
                     self.mixGain += (targetMixGain - self.mixGain) * rates.controlSlew
                     self.smoothedControls += (controlTarget-self.smoothedControls)*rates.controlSlew
                     self.smoothedPolyMod += (polyTarget-self.smoothedPolyMod)*rates.controlSlew
@@ -899,8 +973,8 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                     let controls = self.smoothedControls
                     let noiseAmount=min(1,max(0,self.smoothedWheelMix*p.modWheel))
                     let noisePWMMix: Float = noiseAmount>0.000001 ? noiseAmount:0
-                    self.expressionAmounts += (p.expression.amounts-self.expressionAmounts)*rates.controlSlew
-                    self.expressionPhase += 2 * .pi * p.expression.rateHz / hostRate
+                    self.expressionAmounts += (expressionTarget-self.expressionAmounts)*rates.controlSlew
+                    self.expressionPhase += expressionStep
                     self.expressionPhase.formTruncatingRemainder(dividingBy:2 * .pi)
                     if self.oscillatorAmounts != oscillatorTarget {
                         self.oscillatorAmounts += (oscillatorTarget-self.oscillatorAmounts)*rates.controlSlew
@@ -910,7 +984,7 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                     }
                     let oscillatorColor = self.oscillatorAmounts.x
                     let mixerDrive = self.oscillatorAmounts.y
-                    self.colorAmounts += (p.expression.colorAmounts-self.colorAmounts)*rates.controlSlew
+                    self.colorAmounts += (colorTarget-self.colorAmounts)*rates.controlSlew
                     let expressionWave=(self.expressionAmounts.y == 0 && self.expressionAmounts.z == 0) ? 0:sinf(self.expressionPhase)
                     let motion = expressionWave*self.expressionAmounts.y*0.16
                     var hostVoices = processingMask
@@ -921,14 +995,10 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                         voiceBuffer[vi].ampCoefficients.approach(voiceBuffer[vi].ampCoefficientTarget,coefficient:rates.controlSlew)
                         voiceBuffer[vi].card.advance(seconds:1/Double(hostRate),tuneCoefficient:rates.tuneSlew)
                         if !needsGlide {
-                            let hz=voiceBuffer[vi].targetHz*tuningRatio
-                            let card=voiceBuffer[vi].card
-                            let a=hz*ratioA
-                            let track=p.oscBKeyboardTrack ? hz:261.6256*tuningRatio
-                            let b=p.oscBLowFreqMode ? 0.4*powf(75,p.oscBFrequency/48)*(track/261.6256):track*ratioB
-                            voiceBuffer[vi].cachedHzA=a*powf(2,(card.cents+card.scaleError*log2f(max(0.01,a)/261.6256))/1200)
-                            voiceBuffer[vi].cachedHzB=b*powf(2,(p.oscBFineCents+card.cents+card.scaleError*log2f(max(0.01,b)/261.6256))/1200)
-                            voiceBuffer[vi].cachedKeyboardTrack=p.filterKeyboardTrack ? log2f(max(0.001,hz/261.6256))/log2f(1000):0
+                            let drift = exp2f(voiceBuffer[vi].card.cents / 1200)
+                            let pitch = voiceBuffer[vi].fixedPitch * drift
+                            voiceBuffer[vi].cachedHzA = pitch.x
+                            voiceBuffer[vi].cachedHzB = pitch.y
                         }
                     }
                     for _ in 0..<rates.oversampling {
@@ -960,10 +1030,10 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                                 voiceBuffer[vi].glideHz = voiceBuffer[vi].glide.advance(
                                     target: voiceBuffer[vi].targetHz * tuningRatio, coefficient: glideCoefficient, enabled: true)
                                 let trackB=p.oscBKeyboardTrack ? voiceBuffer[vi].glideHz:261.6256*tuningRatio
-                                let baseB=p.oscBLowFreqMode ? 0.4*powf(75,p.oscBFrequency/48)*(trackB/261.6256):trackB*ratioB
+                                let baseB=p.oscBLowFreqMode ? oscBLowFrequency*(trackB/261.6256):trackB*ratioB
                                 hzB=baseB*powf(2,(p.oscBFineCents+card.cents+card.scaleError*log2f(max(0.01,baseB)/261.6256))/1200)
                             }
-                            if p.lfoToOscB { hzB *= powf(2, wheel*2) }
+                            if p.lfoToOscB { hzB *= exp2f(wheel*2) }
                             let pwB = min(0.99,max(0.01,controls[6]+card.pulseB + (p.lfoToPWB ? wheel*0.49 : 0)))
                             let widthStepB=pwB-(voiceBuffer[vi].previousWidthB ?? pwB)
                             voiceBuffer[vi].previousWidthB=pwB
@@ -984,8 +1054,8 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                                 let baseA=voiceBuffer[vi].glideHz*ratioA
                                 hzA=baseA*powf(2,(card.cents+card.scaleError*log2f(max(0.01,baseA)/261.6256))/1200)
                             }
-                            if p.polyModToFreqA { hzA *= powf(2,poly*4) }
-                            if p.lfoToOscA { hzA *= powf(2,wheel*2) }
+                            if p.polyModToFreqA { hzA *= exp2f(poly*4) }
+                            if p.lfoToOscA { hzA *= exp2f(wheel*2) }
 
                             hzA = min(sr * 0.45, max(0.01, hzA))
                             hzB = min(sr * 0.45, max(0.01, hzB))
@@ -1067,19 +1137,20 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                             let envFilter = controls[7]*voiceBuffer[vi].filterEnvelope.level + (p.polyModToFilter ? poly*0.5 : 0)
                             var cutoffNorm = controls[0] + kbTrack + wheelFilter + envFilter + motion + (card.filterOctaves+card.filterDrift)/cutoffNormRange
                             cutoffNorm = min(0.99, max(0.001, cutoffNorm))
-                            let cutoffHz = 20.0 * powf(1000.0, cutoffNorm)
-                            // Below the ladder's cutoff cap both filters use the same
-                            // trapezoidal coefficient, with identical Float arithmetic.
-                            let ladderEnabled = self.colorAmounts.x > 0.000001
-                            let sharedTangent = ladderEnabled && cutoffHz <= sr*0.2
-                                ? tanf(.pi*max(5,cutoffHz)/sr) : nil
-                            var filtered = voiceBuffer[vi].filter.process(mix+white*0.0000001,cutoff:cutoffHz,
-                                resonance:controls[1]*card.resonanceGain,sampleRate:sr,sharedTangent:sharedTangent)
-                            if ladderEnabled {
-                                let color=voiceBuffer[vi].ladderFilter.process(mix+white*0.0000001,
-                                    cutoff:cutoffHz,resonance:controls[1]*card.resonanceGain,
-                                    drive:self.colorAmounts.y,feedback:self.colorAmounts.z,
-                                    slope:self.colorAmounts.w,sampleRate:sr,sharedTangent:sharedTangent)
+                            let coefficients = cutoffTable.coefficients(cutoffNorm)
+                            let resonance = controls[1] * card.resonanceGain
+                            let filterInput = mix + white * 0.0000001
+                            var filtered = voiceBuffer[vi].filter.process(filterInput, tangent: coefficients.x, resonance: resonance)
+                            // Both taps use the same four-stage feedback and
+                            // capacitor state, including during slope changes.
+                            if self.twoPoleMix > 0 {
+                                let twoPole = voiceBuffer[vi].filter.twoPoleOutput
+                                filtered = self.twoPoleMix == 1 ? twoPole : filtered + (twoPole - filtered) * self.twoPoleMix
+                            }
+                            if self.colorAmounts.x > 0.000001 {
+                                let color = voiceBuffer[vi].ladderFilter.process(filterInput, tangent: coefficients.y,
+                                    resonance: resonance, drive: self.colorAmounts.y,
+                                    feedback: self.colorAmounts.z, slope: self.colorAmounts.w)
                                 filtered += (color-filtered)*self.colorAmounts.x
                             }
                             // AC coupling removes pulse-width DC before the final VCA.

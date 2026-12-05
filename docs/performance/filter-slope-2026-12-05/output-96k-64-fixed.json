@@ -1,0 +1,30 @@
+{
+  "device" : {
+    "callbacks" : 35980,
+    "cpu_max_ms" : 0.49091700000047922,
+    "cpu_overruns" : 0,
+    "cpu_p95_ms" : 0.43983299999972303,
+    "frame_histogram" : {
+      "64" : 35980
+    },
+    "minimum_budget_ms" : 0.66666666666666663,
+    "non_cpu_wall_overruns" : 0,
+    "qos_code" : 0,
+    "wall_max_ms" : 0.49104100071417633,
+    "wall_overruns" : 0,
+    "wall_p95_ms" : 0.43999999979860149
+  },
+  "held_nonfinite_blocks" : 0,
+  "held_silent_blocks" : 0,
+  "held_slope_switches" : 0,
+  "muted" : false,
+  "render_path" : "standalone DSP",
+  "requested_frames" : 64,
+  "requested_seconds" : 24,
+  "sample_rate" : 96000,
+  "scope" : "Extended adaptive polyphony with sixteen requested notes, eight-second releases, Sync\/Poly-Mod, high resonance, ladder and all FX. Note-off halfway through capture. Measures core callback, excluding downstream mixer\/driver. Held signal is checked at the source; physical speaker signal is not recaptured. Device rate and buffer restored on completion\/errors.",
+  "timestamp_gaps" : 0,
+  "timestamp_offset_histogram" : {
+
+  }
+}

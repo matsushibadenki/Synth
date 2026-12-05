@@ -1,7 +1,7 @@
 // Concatenate after Rev3Parameters, EffectsGraph, EffectsDSP and ProphetCore.
 // This checks the circuit equations and acoustic behavior, not solver steps.
 extension CurtisFilter {
-    fileprivate var circuitCapacitors: SIMD4<Float> { state }
+    fileprivate var circuitCapacitors: SIMD4<Float> { capacitors }
 }
 func checkCircuitResidual(rev2: Bool) {
     var normal: Float=0, extreme: Float=0
@@ -12,17 +12,19 @@ func checkCircuitResidual(rev2: Bool) {
             for resonance: Float in [0,0.7,1,1.2] {
                 var filter=CurtisFilter(rev2: rev2)
                 let k=min(4.5,resonance*4.4)
+                var previousCurrent = SIMD4<Float>.zero
                 for n in 0..<2048 {
-                    let ratio=cutoffRatio*(n%257<100 ? 0.1:1)
+                    let ratio = n % 257 < 100 ? cutoffRatio : cutoffRatio * 0.001
                     let cutoff=max(5,sr*ratio),g=tanf(.pi*cutoff/sr)
                     let input:Float=n%513 == 0 ? 8 : 2*sinf(Float(n)*0.09)
                     let before=filter.circuitCapacitors
                     let output=filter.process(input,cutoff:cutoff,resonance:resonance,sampleRate:sr)
                     precondition(output.isFinite && abs(output)<4,"Circuit must remain bounded during overload and high resonance")
-                    let y=(before+filter.circuitCapacitors)*0.5
+                    let y = filter.circuitCapacitors
                     let v=SIMD4(AnalogSignalPath.mixer(input)*(1+compensation*k)-k*y.w,y.x,y.y,y.z)-y
                     let current=v/(1+curvature*v*v).squareRoot()
-                    let r=y-before-g*current
+                    let r = y - before - g * (previousCurrent + current)
+                    previousCurrent = current
                     let error=max(max(abs(r.x),abs(r.y)),max(abs(r.z),abs(r.w)))
                     if cutoffRatio<=0.1 { normal=max(normal,error) } else { extreme=max(extreme,error) }
                 }
@@ -30,16 +32,24 @@ func checkCircuitResidual(rev2: Bool) {
         }
     }
     print("OTA/capacitor equation residual: audio band \(normal), extreme cutoff \(extreme)")
-    precondition(normal<0.00001 && extreme<0.001,"Trapezoidal circuit solve must converge under modulation and overload")
+    precondition(normal<0.00001 && extreme<0.00003,"Trapezoidal circuit solve must converge under modulation and overload")
 }
-func circuitGain(sr:Float,frequency:Float,cutoff:Float,resonance:Float,amplitude:Float,rev2:Bool=false)->Float {
-    var filter=CurtisFilter(rev2: rev2),energy:Double=0
+func circuitGain(sr:Float,frequency:Float,cutoff:Float,resonance:Float,amplitude:Float,rev2:Bool=false,slope:MainFilterSlope = .db24)->Float {
+    var filter = CurtisFilter(rev2: rev2)
+    var inPhase = 0.0, quadrature = 0.0
     for n in 0..<Int(sr*0.3) {
-        let input=amplitude*sinf(2 * .pi*frequency*Float(n)/sr)
-        let out=filter.process(input,cutoff:cutoff,resonance:resonance,sampleRate:sr)
-        if n>=Int(sr*0.1) { energy += Double(out*out) }
+        let phase = 2 * Double.pi * Double(frequency) * Double(n) / Double(sr)
+        let sine = sin(phase)
+        let input = amplitude * Float(sine)
+        let fourth = filter.process(input,cutoff:cutoff,resonance:resonance,sampleRate:sr)
+        let out = slope == .db12 ? filter.twoPoleOutput : fourth
+        if n >= Int(sr * 0.1) {
+            inPhase += Double(out) * sine
+            quadrature += Double(out) * cos(phase)
+        }
     }
-    return Float(sqrt(energy/Double(sr*0.2))*sqrt(2))/amplitude
+    // Project onto the stimulus frequency to exclude DC and harmonic distortion.
+    return Float(2 * hypot(inPhase, quadrature) / (Double(sr) * 0.2)) / amplitude
 }
 func checkCircuitResponse() {
     var gains=[Float]()
@@ -87,3 +97,34 @@ for sr: Float in [352_800, 384_000] {
     precondition(envelope.level > 0.999, "Filter attack must preserve its time setting")
 }
 print("Rev.2 filter bass retention and near-linear filter attack passed")
+
+for rate: Float in [96_000, 176_400, 192_000, 352_800, 384_000, 768_000] {
+    let table = CutoffCoefficientTable(rate: rate)
+    var maximumRelativeError: Float = 0
+    for index in 10...9900 {
+        let normalized = Float(index) / 10_000
+        let hz = 20 * powf(1000, normalized)
+        let expected = SIMD2(tanf(.pi * min(rate * 0.4, hz) / rate), tanf(.pi * min(rate * 0.2, hz) / rate))
+        let error = simd_abs((table.coefficients(normalized) - expected) / expected)
+        maximumRelativeError = max(maximumRelativeError, max(error.x, error.y))
+    }
+    precondition(maximumRelativeError < 0.00002, "Cutoff mapping must retain prewarp accuracy")
+    print("Cutoff coefficient table at \(rate) Hz: relative error \(maximumRelativeError)")
+}
+
+for slope in MainFilterSlope.allCases {
+    let lower = circuitGain(sr:384000,frequency:8000,cutoff:1000,resonance:0,amplitude:0.001,rev2:true,slope:slope)
+    let upper = circuitGain(sr:384000,frequency:16000,cutoff:1000,resonance:0,amplitude:0.001,rev2:true,slope:slope)
+    let rolloff = 20 * log10f(lower / upper)
+    precondition(abs(rolloff - Float(slope.rawValue)) < 0.5, "Selected low-pass tap must match its stated slope")
+    print("Main filter tap \(slope.rawValue) dB/oct: measured \(rolloff) dB/oct")
+}
+
+var twelvePolePatch = SynthParameters()
+twelvePolePatch.mainFilterSlope = .db12
+let encodedProgram = try JSONEncoder().encode(Rev3Program(twelvePolePatch))
+let recalledProgram = try JSONDecoder().decode(Rev3Program.self, from: encodedProgram)
+precondition(recalledProgram.applying(to: SynthParameters())?.mainFilterSlope == .db12)
+let legacyProgram = try JSONEncoder().encode(Rev3Program(SynthParameters()))
+let legacyRecall = try JSONDecoder().decode(Rev3Program.self, from: legacyProgram)
+precondition(legacyRecall.applying(to: twelvePolePatch)?.mainFilterSlope == nil)
