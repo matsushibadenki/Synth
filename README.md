@@ -20,6 +20,8 @@ Choose 12 or 24 dB/oct under Main Filter on the SYNTH tab. The 48 kHz Mac app ca
 
 [測定結果 / Measurements / 测量结果](docs/performance/filter-slope-2026-12-05/README.md)
 
+[Curtis Electromusic](https://www.curtiselectromusic.com/family-law.html) · [Sequential Rev.2 Technical Manual, §2-23](https://synthmania.com/wp-content/uploads/2023/09/SEQUENTIAL_PROPHET-5-REV2_SERVICE_MANUAL.pdf#page=39)
+
 ## サンプルオシレーター / Sample oscillator / 采样振荡器
 
 - SYNTH画面のフォルダーボタンで音声を選ぶか、サンプルオシレーターにファイルをドロップします。波形を見ながら開始・終了と音量を調整し、原音を鳴らすMIDIキーを合わせてください。ループ、逆再生、ループ境界のクロスフェードを切り替えられます。音声と編集設定はプログラムとAUv3の状態に保存されます。
@@ -27,15 +29,21 @@ Choose 12 or 24 dB/oct under Main Filter on the SYNTH tab. The 48 kHz Mac app ca
 - 在 SYNTH 页点击文件夹按钮或将音频拖入采样振荡器。对照波形设置起点、终点、音量及原音 MIDI 键，可切换单次播放、循环、倒放及循环交叉淡化。音色存储和 AUv3 状态均保存音频及编辑设置。
 
 
-## 現在のROADMAP / Current roadmap / 当前路线图（2026-12-05）
+## 現在のROADMAP / Current roadmap / 当前路线图（2026-12-07）
 
 次の優先順位はこの節を参照してください。下の各節には実装履歴と測定条件を残しています。
 Use this section for current priorities; subsequent milestones retain implementation history and measurement conditions.
 当前优先级见本节，后续阶段保留实现历史与测量条件。
 
-- 🟠 [Next] 96 kHz・64フレームで全FXと多音を重ねたときの出力時刻欠落を切り分ける。メインフィルター切り替え前後の波形と、デバイスの時刻欠落をそれぞれ測定する。
-  Investigate output timestamp gaps at 96 kHz/64 frames with all FX and high polyphony. Check the switching waveform and device timestamp continuity independently.
-  排查 96 kHz／64 帧下高复音及全部效果导致的输出时间戳缺口，分别测量切换波形和设备时间戳的连续性。
+- 🟢 [Done] SYNTHのボイス回路メニューにSSMを追加。SSM2030のランプと疑似三角波、SSM2040の外部共振帰還付き4段フィルター、SSM2050のコンデンサーとアタック比較器、SSM2020の線形CVと差動入力の電流モデルを組み合わせる。音色メモリとAUv3状態に保存する。
+  The SYNTH voice-circuit menu adds SSM, combining the SSM2030 ramp and pseudo-triangle, SSM2040 four stages with external resonance feedback, SSM2050 timing capacitor and attack comparator, and SSM2020 differential input with linear control current. The setting is stored in programs and AUv3 state.
+  SYNTH 声部电路菜单新增 SSM，包含 SSM2030 斜坡与伪三角波、带外部共振反馈的 SSM2040 四级滤波器、SSM2050 定时电容和起音比较器，以及 SSM2020 差分输入和线性控制电流。音色记忆和 AUv3 状态保存该设置。
+- 🟢 [Done] SYNTHのボイス回路メニューでCEM3340／CEM3320の回路モデルを選択可能。VCOはタイミングコンデンサーの充放電を位相に換算し、三角波とノコギリ波を生成。VCFは4段の積分器と独立した電流制限付き共振帰還セルを陰的に解く。従来の音色はRev.2で読み込み、選択は音色メモリとAUv3状態に保存する。
+  Select CEM on the SYNTH tab to use the CEM3340/CEM3320 circuit model. The VCO produces triangle and saw from timing-capacitor phase. The VCF implicitly solves four integrators and a separate current-limited resonance cell. Legacy patches recall Rev.2. Program memory and AUv3 state retain the selection.
+  在 SYNTH 页选择 CEM 即可使用 CEM3340／CEM3320 电路模型。振荡器从定时电容相位生成三角波和锯齿波，滤波器隐式求解四级积分器及独立的限流共振反馈单元。旧音色以 Rev.2 加载，音色记忆和 AUv3 状态保存该选项。
+- 🟢 [Done] サブミリ秒バッファの発音数制御に断続的な高負荷を反映。96 kHz・64フレームのCEM可聴出力では、16鍵入力・Sync／Poly-Mod・最大共振・全FXで120秒間に59回切り替え、押鍵中の無音ブロックと時刻欠落は0件。発音上限は大半で8音、最終版での再試験では9音。[計測詳細](docs/performance/cem-output-2026-12-07/README.md)
+  Adaptive polyphony now responds to intermittent pressure at sub-millisecond buffers. A 120-second CEM device-output run at 96 kHz/64 frames completed 59 switches with no silent held blocks or timestamp gaps, using 16 requested notes, Sync/Poly-Mod, maximum resonance and all FX. The voice limit was eight for most of the hold and nine in the final build’s repeat.
+  亚毫秒缓冲的自适应复音现会响应间歇性高负载。在 96 kHz／64 帧的 CEM 可听输出试验中，请求 16 键并启用同步／Poly-Mod、最高共振和全部效果，120 秒内切换 59 次，按键期间无静音块、全程无时间戳缺口。大部分按键时间的复音上限为八，最终版本复测时为九。
 - 🟢 [Done] SYNTHのメインフィルターに12／24 dB/octを追加。4段回路の第2段と第4段の出力を短くクロスフェードし、切り替え時に共振帰還とコンデンサー状態を引き継ぐ。音色メモリとAUv3状態に保存され、旧データは24 dB/octで読み込む。
   The main filter switches between 12 and 24 dB/oct by crossfading the second and fourth taps. The same capacitor state and resonance feedback continue through the switch. Program memory and AUv3 recall the setting, with 24 dB/oct as the legacy default.
   主滤波器可在 12 和 24 dB/oct 间切换，对第二级与第四级输出进行短交叉淡化，沿用电容状态和共振反馈。音色记忆与 AUv3 保存该设置，旧数据默认使用 24 dB/oct。

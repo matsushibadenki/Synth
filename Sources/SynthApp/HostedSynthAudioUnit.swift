@@ -82,6 +82,7 @@ final class HostedSynthAudioUnit: ProphetLikeAudioUnit {
                 SynthAUControls.write(address,SynthAUControls.read(address,value),&latest)
             }
             if previous.spectral != value.spectral { latest.spectral = value.spectral }
+            if previous.voiceCircuit != value.voiceCircuit { latest.voiceCircuit = value.voiceCircuit }
             if previous.mainFilterSlope != value.mainFilterSlope { latest.mainFilterSlope = value.mainFilterSlope }
             if previous.sampleLoop != value.sampleLoop { latest.sampleLoop = value.sampleLoop }
             if previous.expression != value.expression { latest.expression=value.expression }

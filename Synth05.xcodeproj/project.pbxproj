@@ -20,7 +20,7 @@
 		1CFE7FE6FD7E336B2E1D3C0B /* InstrumentPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A6A2FE23C77B5DF43B12D40 /* InstrumentPanel.swift */; };
 		203DB71AD377575E32E0F14D /* EffectsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 826AC7041428DB53C66346C8 /* EffectsController.swift */; };
 		260C2EBECD42AAB84AB8A82D /* SampleLoop.swift in Sources */ = {isa = PBXBuildFile; fileRef = F79ED5505CD092A3799DEFF9 /* SampleLoop.swift */; };
-		2A6E26B8409F56A3D299C98B /* Synth05AU-iOS.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4D3E2286C2F221856D64FF2E /* Synth05AU-iOS.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		2A6E26B8409F56A3D299C98B /* SYNTH05AudioUnit.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4D3E2286C2F221856D64FF2E /* SYNTH05AudioUnit.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		2BEC292A288A9E2855D78931 /* SharedPerformancePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E412CC5546765E8E39450515 /* SharedPerformancePanel.swift */; };
 		2E400D9F7D4FD2CA0F058F27 /* InterfaceMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF82F018E6FCEE61E5FE3AA4 /* InterfaceMotion.swift */; };
 		32EDF13BF37E80667E414EBF /* PatchNodeCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58693F3FC3AFBECA563DADB1 /* PatchNodeCard.swift */; };
@@ -54,7 +54,7 @@
 		71248F7ED77333277E9160ED /* StandaloneAudioRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20EC268147047D60E1DC11B5 /* StandaloneAudioRecovery.swift */; };
 		71AEF2EA83FEFDB41D1EA22D /* EffectsGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 779C701F0A44D93E97379C92 /* EffectsGraph.swift */; };
 		73510DF82BE527A428377104 /* EffectsPatchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDF2866221A6A91A1B200F7 /* EffectsPatchView.swift */; };
-		736A6672A3D66134FF5557F4 /* Synth05AU-macOS.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2FE8BA24843F6B5DFBA482B0 /* Synth05AU-macOS.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		736A6672A3D66134FF5557F4 /* SYNTH05AudioUnit.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2FE8BA24843F6B5DFBA482B0 /* SYNTH05AudioUnit.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		7613FBDFB0FDC650CB08902E /* Rev3Parameters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7101575AD64A7D07B2C01152 /* Rev3Parameters.swift */; };
 		7632CEFC6DB029438453F992 /* EffectsGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 779C701F0A44D93E97379C92 /* EffectsGraph.swift */; };
 		7A1CD21E5D2DC25CEB9CFA69 /* AnalogOscillatorShape.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFEFFBF2B06BF6C82FC2A9E5 /* AnalogOscillatorShape.swift */; };
@@ -137,7 +137,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
-				2A6E26B8409F56A3D299C98B /* Synth05AU-iOS.appex in Embed Foundation Extensions */,
+				2A6E26B8409F56A3D299C98B /* SYNTH05AudioUnit.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -148,7 +148,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
-				736A6672A3D66134FF5557F4 /* Synth05AU-macOS.appex in Embed Foundation Extensions */,
+				736A6672A3D66134FF5557F4 /* SYNTH05AudioUnit.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -160,10 +160,10 @@
 		0682314394E672C356E10F56 /* AudioUnitViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioUnitViewController.swift; sourceTree = "<group>"; };
 		159FB94714E01C9E06DB2E12 /* ProphetCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProphetCore.swift; sourceTree = "<group>"; };
 		20EC268147047D60E1DC11B5 /* StandaloneAudioRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandaloneAudioRecovery.swift; sourceTree = "<group>"; };
-		2FE8BA24843F6B5DFBA482B0 /* Synth05AU-macOS.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "Synth05AU-macOS.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
-		3030BB295C442E628586A96A /* Synth05-macOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Synth05-macOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		2FE8BA24843F6B5DFBA482B0 /* SYNTH05AudioUnit.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SYNTH05AudioUnit.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		3030BB295C442E628586A96A /* SYNTH05.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SYNTH05.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4A6A2FE23C77B5DF43B12D40 /* InstrumentPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstrumentPanel.swift; sourceTree = "<group>"; };
-		4D3E2286C2F221856D64FF2E /* Synth05AU-iOS.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = "Synth05AU-iOS.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		4D3E2286C2F221856D64FF2E /* SYNTH05AudioUnit.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SYNTH05AudioUnit.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		58693F3FC3AFBECA563DADB1 /* PatchNodeCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PatchNodeCard.swift; sourceTree = "<group>"; };
 		7101575AD64A7D07B2C01152 /* Rev3Parameters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Rev3Parameters.swift; sourceTree = "<group>"; };
 		71A5FC9DDFF9048D2A1536E1 /* SynthApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SynthApp.swift; sourceTree = "<group>"; };
@@ -175,7 +175,7 @@
 		8E271CA5F497CC750CD1904F /* AnimeMotionResources */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AnimeMotionResources; path = Sources/SynthApp/AnimeMotionResources; sourceTree = SOURCE_ROOT; };
 		90FDCA39ADD12521EDCA6283 /* HostedSynthAudioUnit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostedSynthAudioUnit.swift; sourceTree = "<group>"; };
 		BF82F018E6FCEE61E5FE3AA4 /* InterfaceMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceMotion.swift; sourceTree = "<group>"; };
-		C00296050BB0761C8E158584 /* Synth05-iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "Synth05-iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		C00296050BB0761C8E158584 /* SYNTH05.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SYNTH05.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C3D27F69A608C81BC5B6993B /* MIDIInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDIInput.swift; sourceTree = "<group>"; };
 		C43668D8B7739D897A432F58 /* EffectsDSP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectsDSP.swift; sourceTree = "<group>"; };
 		D19DF77B5768DBCA362AC61D /* MetalPanelRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalPanelRenderer.swift; sourceTree = "<group>"; };
@@ -224,10 +224,10 @@
 		417E2E3E24E15617C30F18DA /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				C00296050BB0761C8E158584 /* Synth05-iOS.app */,
-				3030BB295C442E628586A96A /* Synth05-macOS.app */,
-				4D3E2286C2F221856D64FF2E /* Synth05AU-iOS.appex */,
-				2FE8BA24843F6B5DFBA482B0 /* Synth05AU-macOS.appex */,
+				C00296050BB0761C8E158584 /* SYNTH05.app */,
+				3030BB295C442E628586A96A /* SYNTH05.app */,
+				4D3E2286C2F221856D64FF2E /* SYNTH05AudioUnit.appex */,
+				2FE8BA24843F6B5DFBA482B0 /* SYNTH05AudioUnit.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -269,7 +269,7 @@
 			packageProductDependencies = (
 			);
 			productName = "Synth05AU-macOS";
-			productReference = 2FE8BA24843F6B5DFBA482B0 /* Synth05AU-macOS.appex */;
+			productReference = 2FE8BA24843F6B5DFBA482B0 /* SYNTH05AudioUnit.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 		7B0A805AF9B88840CDCAD9BB /* Synth05-macOS */ = {
@@ -289,7 +289,7 @@
 			packageProductDependencies = (
 			);
 			productName = "Synth05-macOS";
-			productReference = 3030BB295C442E628586A96A /* Synth05-macOS.app */;
+			productReference = 3030BB295C442E628586A96A /* SYNTH05.app */;
 			productType = "com.apple.product-type.application";
 		};
 		7C53398C88B420247C80448B /* Synth05-iOS */ = {
@@ -309,7 +309,7 @@
 			packageProductDependencies = (
 			);
 			productName = "Synth05-iOS";
-			productReference = C00296050BB0761C8E158584 /* Synth05-iOS.app */;
+			productReference = C00296050BB0761C8E158584 /* SYNTH05.app */;
 			productType = "com.apple.product-type.application";
 		};
 		A7A7789FBEAA376682FCC7D3 /* Synth05AU-iOS */ = {
@@ -327,7 +327,7 @@
 			packageProductDependencies = (
 			);
 			productName = "Synth05AU-iOS";
-			productReference = 4D3E2286C2F221856D64FF2E /* Synth05AU-iOS.appex */;
+			productReference = 4D3E2286C2F221856D64FF2E /* SYNTH05AudioUnit.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -337,7 +337,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
+				LastUpgradeCheck = 2720;
 				TargetAttributes = {
 					703C46E6D54950A324017A38 = {
 						ProvisioningStyle = Automatic;
@@ -559,11 +559,13 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "AudioUnit/App-macOS.entitlements";
 				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
 				INFOPLIST_FILE = "AudioUnit/App-macOS-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				MACOSX_DEPLOYMENT_TARGET = "$(RECOMMENDED_MACOSX_DEPLOYMENT_TARGET)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.synth05.Synth;
 				SDKROOT = macosx;
 			};
@@ -573,12 +575,14 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
+				DEVELOPMENT_TEAM = 3WH28SSRZC;
 				INFOPLIST_FILE = "AudioUnit/Extension-iOS-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
+				MACOSX_DEPLOYMENT_TARGET = "$(RECOMMENDED_MACOSX_DEPLOYMENT_TARGET)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.synth05.Synth.AudioUnit;
 				PRODUCT_NAME = SYNTH05AudioUnit;
 				SDKROOT = iphoneos;
@@ -594,12 +598,14 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "AudioUnit/Extension-macOS.entitlements";
 				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
 				INFOPLIST_FILE = "AudioUnit/Extension-macOS-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
+				MACOSX_DEPLOYMENT_TARGET = "$(RECOMMENDED_MACOSX_DEPLOYMENT_TARGET)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.synth05.Synth.AudioUnit;
 				PRODUCT_NAME = SYNTH05AudioUnit;
 				SDKROOT = macosx;
@@ -644,6 +650,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 2;
+				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -664,6 +671,7 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = SYNTH05;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
@@ -706,6 +714,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 2;
+				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -733,6 +742,7 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = SYNTH05;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
@@ -744,11 +754,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = 3WH28SSRZC;
 				INFOPLIST_FILE = "AudioUnit/App-iOS-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				MACOSX_DEPLOYMENT_TARGET = "$(RECOMMENDED_MACOSX_DEPLOYMENT_TARGET)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.synth05.Synth;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -761,11 +773,13 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "AudioUnit/App-macOS.entitlements";
 				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
 				INFOPLIST_FILE = "AudioUnit/App-macOS-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				MACOSX_DEPLOYMENT_TARGET = "$(RECOMMENDED_MACOSX_DEPLOYMENT_TARGET)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.synth05.Synth;
 				SDKROOT = macosx;
 			};
@@ -775,12 +789,14 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
+				DEVELOPMENT_TEAM = 3WH28SSRZC;
 				INFOPLIST_FILE = "AudioUnit/Extension-iOS-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
+				MACOSX_DEPLOYMENT_TARGET = "$(RECOMMENDED_MACOSX_DEPLOYMENT_TARGET)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.synth05.Synth.AudioUnit;
 				PRODUCT_NAME = SYNTH05AudioUnit;
 				SDKROOT = iphoneos;
@@ -796,12 +812,14 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = "AudioUnit/Extension-macOS.entitlements";
 				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
 				INFOPLIST_FILE = "AudioUnit/Extension-macOS-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
+				MACOSX_DEPLOYMENT_TARGET = "$(RECOMMENDED_MACOSX_DEPLOYMENT_TARGET)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.synth05.Synth.AudioUnit;
 				PRODUCT_NAME = SYNTH05AudioUnit;
 				SDKROOT = macosx;
@@ -815,11 +833,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = 3WH28SSRZC;
 				INFOPLIST_FILE = "AudioUnit/App-iOS-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				MACOSX_DEPLOYMENT_TARGET = "$(RECOMMENDED_MACOSX_DEPLOYMENT_TARGET)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.synth05.Synth;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";

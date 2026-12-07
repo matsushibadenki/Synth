@@ -7,9 +7,16 @@ enum MainFilterSlope: Int, Codable, CaseIterable {
     case db24 = 24
 }
 
+enum VoiceCircuit: String, Codable {
+    case cem, ssm
+
+    var panelLabel: String { rawValue.uppercased() }
+}
+
 struct SynthParameters: Codable, Equatable {
     // Missing in older programs and AU states, which use the four-pole output.
     var mainFilterSlope: MainFilterSlope?
+    var voiceCircuit: VoiceCircuit?
 
     var sampleLoop: SampleLoop?
     var expression = ExpressionParameters()
@@ -172,6 +179,7 @@ enum Rev3 {
 // A-440 remain live when recalling it, just as on the original instrument.
 struct Rev3Program: Codable, Equatable {
     var mainFilterSlope: MainFilterSlope?
+    var voiceCircuit: VoiceCircuit?
     var sampleLoop: SampleLoop?
     let version: Int
     var pots: [String: Float]
@@ -179,6 +187,7 @@ struct Rev3Program: Codable, Equatable {
     var spectral: SpectralOscillatorSettings?
     init(_ p: SynthParameters) {
         mainFilterSlope = p.mainFilterSlope
+        voiceCircuit = p.voiceCircuit
         sampleLoop = p.sampleLoop
         version=1
         spectral=p.expression.enabled ? p.spectral : nil
@@ -190,6 +199,7 @@ struct Rev3Program: Codable, Equatable {
               Set(switches.keys) == Set(Rev3.switches.map(\.id)), pots.values.allSatisfy(\.isFinite) else { return nil }
         var result=current
         result.mainFilterSlope = mainFilterSlope
+        result.voiceCircuit = voiceCircuit
         result.sampleLoop = sampleLoop
         result.spectral = spectral
         if let spectral, spectral.blend > 0 {

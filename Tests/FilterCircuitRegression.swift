@@ -122,9 +122,61 @@ for slope in MainFilterSlope.allCases {
 
 var twelvePolePatch = SynthParameters()
 twelvePolePatch.mainFilterSlope = .db12
+twelvePolePatch.voiceCircuit = .cem
 let encodedProgram = try JSONEncoder().encode(Rev3Program(twelvePolePatch))
 let recalledProgram = try JSONDecoder().decode(Rev3Program.self, from: encodedProgram)
 precondition(recalledProgram.applying(to: SynthParameters())?.mainFilterSlope == .db12)
+precondition(recalledProgram.applying(to: SynthParameters())?.voiceCircuit == .cem)
 let legacyProgram = try JSONEncoder().encode(Rev3Program(SynthParameters()))
 let legacyRecall = try JSONDecoder().decode(Rev3Program.self, from: legacyProgram)
 precondition(legacyRecall.applying(to: twelvePolePatch)?.mainFilterSlope == nil)
+precondition(legacyRecall.applying(to: twelvePolePatch)?.voiceCircuit == nil)
+
+precondition([0, 0.25, 0.5, 0.75, 1].map(CEM3340.triangle) == [-1, 0, 1, 0, -1])
+for rate: Float in [176400, 192000] {
+    var filter = CurtisFilter(rev2: true)
+    var energy: Float = 0
+    for index in 0..<12000 {
+        let input = 2 * sinf(Float(index) * 0.11)
+        let cutoff: Float = index.isMultiple(of: 257) ? rate * 0.4 : 2800
+        let output = filter.process(input, cutoff: cutoff, resonance: 1, sampleRate: rate, circuit: .cem)
+        precondition(output.isFinite && abs(output) < 4 && filter.twoPoleOutput.isFinite)
+        energy += output * output
+    }
+    precondition(energy > 0.01)
+}
+print("CEM capacitor waveform, high-resonance filter and program recall passed")
+
+private func checkSSMCircuit() throws {
+    precondition(abs(SSM2030.triangle(phase: 0.5) - 1) < 0.000001)
+    precondition(SSM2030.triangle(phase: 0.125) < -0.5)
+    var ssmEnvelope = AnalogEnvelope()
+    let ssmCoefficients = EnvelopeCoefficients(attack: 0.05, decay: 0.1, sustain: 0.5, release: 0.2, sr: 48000, ssm: true)
+    ssmEnvelope.trigger()
+    var attackFrames = 0
+    while ssmEnvelope.stage == .attack && attackFrames < 2500 {
+        ssmEnvelope.advance(gate: true, coefficients: ssmCoefficients)
+        attackFrames += 1
+    }
+    precondition(abs(attackFrames - 2400) <= 1, "The comparator must preserve the SSM envelope attack setting")
+    let ssmVCA = AnalogSignalPath.ssmAmplifier(2, envelope: 1, gain: 1)
+    precondition(ssmVCA < 2 && ssmVCA > 1)
+    precondition(AnalogSignalPath.ssmAmplifier(2, envelope: 0.5, gain: 1) == ssmVCA * 0.5)
+    precondition(AnalogSignalPath.ssmAmplifier(2, envelope: 0, gain: 1) == 0)
+    var ssmFilter = CurtisFilter(rev2: true)
+    var peak: Float = 0
+    for index in 0..<12000 {
+        let drive = 2 * sinf(Float(index) * 0.12)
+        let cutoff: Float = index.isMultiple(of: 37) ? 64000 : 1100
+        let output = ssmFilter.process(drive, cutoff: cutoff, resonance: 1, sampleRate: 192000, circuit: .ssm)
+        precondition(output.isFinite && ssmFilter.twoPoleOutput.isFinite)
+        peak = max(peak, abs(output))
+    }
+    precondition((0.01..<4).contains(peak))
+    var ssmPatch = SynthParameters()
+    ssmPatch.voiceCircuit = .ssm
+    let ssmProgram = try JSONDecoder().decode(Rev3Program.self, from: JSONEncoder().encode(Rev3Program(ssmPatch)))
+    precondition(ssmProgram.applying(to: twelvePolePatch)?.voiceCircuit == .ssm)
+    print("SSM2030 oscillator fold, SSM2040 resonant filter, SSM2050 attack and SSM2020 gain passed")
+}
+try checkSSMCircuit()

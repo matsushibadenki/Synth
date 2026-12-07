@@ -8,21 +8,73 @@ struct PanelLayout: Equatable {
     var keyboardOnly = false
     var masterVolumeOnly = false
     var omitsMasterVolume = false
-    static func columns(for width: CGFloat) -> Int { width >= 900 ? 3 : (width >= 600 ? 2 : 1) }
+    var classic = false
+    var extendedControls = false
+    var integratedFilter = false
+    static func columns(for width: CGFloat, classic: Bool = false) -> Int {
+        if classic && width >= 1040 { return 4 }
+        return width >= 900 ? 3 : (width >= 600 ? 2 : 1)
+    }
+    private static let standardBanks = Array(Rev3.sections.indices)
+    // Left stack, oscillator bay, filter bay and right-hand output controls.
+    // The second oscillator occupies both of the center-left bays.
+    private static let classicBays: [(row: Int, first: Int, last: Int)] = [
+        (0,0,1), (1,0,1), (2,0,1), (0,1,2), (1,1,3),
+        (0,2,3), (0,3,4), (1,3,4), (1,4,5), (0,4,5)
+    ]
+    private static let classicEdges: [Float] = [0, 0.19, 0.39, 0.55, 0.78, 1]
+    var usesClassicBays: Bool { classic && columns == 4 && !showsKeyboard }
+    private func classicEdge(_ index: Int) -> Float {
+        -width / 2 + 0.15 + Self.classicEdges[index] * (width - 0.3)
+    }
+    private static let classicMediumBanks = [0,3,6, 1,4,7, 2,5,8, 9]
+    private var banks: [Int] {
+        guard classic else { return Self.standardBanks }
+        switch columns {
+        case 3: return Self.classicMediumBanks
+        default: return Self.standardBanks
+        }
+    }
+    func slot(_ bank: Int) -> Int { banks.firstIndex(of: bank)! }
+    func row(_ bank: Int) -> Int { usesClassicBays ? Self.classicBays[bank].row : slot(bank) / columns }
     var rows: Int { (Rev3.sections.count+columns-1)/columns }
     var width: Float { masterVolumeOnly ? 0.88:Float(columns)*6.6+0.3 }
-    // Keep the horizontal projection unchanged: at a given window width the
-    // knobs, switches and their hit targets retain their original screen size.
+    private func baseHeight(_ bank: Int) -> Float { Rev3.sections[bank].switches.isEmpty ? 2.42 : 3.2 }
+    func accessoryHeight(_ bank: Int) -> Float {
+        if integratedFilter && bank == 6 { return extendedControls ? 3.8 : 1.1 }
+        if extendedControls && [1,3,5,9].contains(bank) { return 2.05 }
+        return 0
+    }
     func rowHeight(_ row: Int) -> Float {
-        let count=Rev3.sections[(row*columns)..<min((row+1)*columns,Rev3.sections.count)].map { $0.switches.count }.max() ?? 0
-        return count > 0 ? 3.2 : 2.42
+        let sections = usesClassicBays
+            ? Self.classicBays.indices.filter { Self.classicBays[$0].row == row }
+            : Array(banks[(row*columns)..<min((row+1)*columns,banks.count)])
+        return sections.map { baseHeight($0) + accessoryHeight($0) }.max() ?? 0
     }
     var height: Float { masterVolumeOnly ? 0.96:keyboardOnly ? 2.2 : (0..<rows).reduce(0) { $0+rowHeight($1) }+(showsKeyboard && columns != 3 ? 2.2:0.3) }
-    func bankTop(_ bank: Int) -> Float { height/2-0.15-(0..<(bank/columns)).reduce(0) { $0+rowHeight($1) } }
+    func bankTop(_ bank: Int) -> Float { height/2-0.15-(0..<row(bank)).reduce(0) { $0+rowHeight($1) } }
     var scale: Float { height*0.5+0.16 }
     var aspect: Float { (width*0.5+0.2)/scale }
+    func bankWidth(_ bank: Int) -> Float {
+        if usesClassicBays {
+            let bay = Self.classicBays[bank]
+            return classicEdge(bay.last) - classicEdge(bay.first) - 0.08
+        }
+        guard !showsKeyboard && bank == 9 else { return 6.52 }
+        return columns == 3 ? width-0.38 : 6.52
+    }
     func bankCenter(_ bank: Int) -> SIMD3<Float> {
-        SIMD3(!showsKeyboard && columns == 3 && bank == 9 ? 0:-width/2+3.45+Float(bank%columns)*6.6,bankTop(bank)-rowHeight(bank/columns)/2,0.05)
+        if usesClassicBays {
+            let bay = Self.classicBays[bank]
+            let x = (classicEdge(bay.first)+classicEdge(bay.last))/2
+            return SIMD3(x,bankTop(bank)-rowHeight(row(bank))/2,0.05)
+        }
+        let x = -width/2+3.45+Float(slot(bank)%columns)*6.6
+        let center = x + (bankWidth(bank)-6.52)/2
+        return SIMD3(bank == 9 && !showsKeyboard && columns == 3 ? 0 : center,bankTop(bank)-rowHeight(row(bank))/2,0.05)
+    }
+    func accessoryCenter(_ bank: Int) -> CGPoint {
+        point(SIMD3(bankCenter(bank).x, bankTop(bank)-baseHeight(bank)-accessoryHeight(bank)/2, 0))
     }
     func title(_ section: Int) -> SIMD3<Float> { SIMD3(bankCenter(section).x,bankTop(section)-0.25,0.09) }
     func knob(_ index: Int) -> SIMD3<Float> {
@@ -39,7 +91,8 @@ struct PanelLayout: Equatable {
         let section=Rev3.sections.firstIndex { $0.switches.contains(index) }!
         let ids=Rev3.sections[section].switches
         let slot=ids.firstIndex(of:index)!
-        return SIMD3(bankCenter(section).x+(Float(slot)-Float(ids.count-1)/2)*1.16,bankTop(section)-2.8,0.16)
+        let spacing = usesClassicBays && section == 2 ? 0.91 : Float(1.16)
+        return SIMD3(bankCenter(section).x+(Float(slot)-Float(ids.count-1)/2)*spacing,bankTop(section)-2.8,0.16)
     }
     func wheel(_ index: Int, value: Float=0.5) -> SIMD3<Float> {
         SIMD3(keyboardLeft+0.5+Float(index)*(keyboardOnly ? 1.16:1.1),keyY+(value-0.5)*0.9,0.17)
@@ -59,6 +112,7 @@ struct PanelLayout: Equatable {
 
 private enum PanelMaterial {
     static let chassis = SIMD4<Float>(0.026,0.032,0.036,4)
+    static let classic = SIMD4<Float>(0.09,0.111,0.13,0)
     static let cyan = SIMD4<Float>(0.045,0.47,0.53,0)
     static let lime = SIMD4<Float>(0.53,0.56,0.055,0)
     static let ink = SIMD4<Float>(0.008,0.016,0.017,0)
@@ -189,10 +243,10 @@ final class MetalPanelRenderer: NSObject, MTKViewDelegate {
         mesh.plate([0,0,-0.18],size:[layout.width+(layout.masterVolumeOnly ? 0.4:0),layout.height+(layout.masterVolumeOnly ? 0.32:0)],radius:0.12,depth:0.18,color:PanelMaterial.chassis)
         for bank in Rev3.sections.indices where !layout.keyboardOnly && !layout.masterVolumeOnly {
             let c=layout.bankCenter(bank)
-            let bankWidth: Float = !layout.showsKeyboard && layout.columns == 3 && bank == 9 ? layout.width-0.38:6.52
-            mesh.plate([c.x,c.y,0.012],size:[bankWidth,layout.rowHeight(bank/layout.columns)-0.08],radius:0.16,depth:0.055,color:bank%3 == 1 ? PanelMaterial.lime : PanelMaterial.cyan)
+            let bankWidth = layout.bankWidth(bank)
+            mesh.plate([c.x,c.y,0.012],size:[bankWidth,layout.rowHeight(layout.row(bank))-0.08],radius:0.16,depth:0.055,color:layout.classic ? PanelMaterial.classic : (bank%3 == 1 ? PanelMaterial.lime : PanelMaterial.cyan))
             for dx in [-bankWidth/2+0.16,bankWidth/2-0.16] {
-                for dy in [-layout.rowHeight(bank/layout.columns)/2+0.2,layout.rowHeight(bank/layout.columns)/2-0.2] {
+                for dy in [-layout.rowHeight(layout.row(bank))/2+0.2,layout.rowHeight(layout.row(bank))/2-0.2] {
                     let screw=SIMD3<Float>(c.x+dx,c.y+dy,0.08)
                     mesh.lathe(screw,profile:[(0.07,0),(0.065,0.045),(0,0.055)],color:PanelMaterial.rubber,segments:24)
                     mesh.line(screw+SIMD3(-0.04,0,0.057),screw+SIMD3(0.04,0,0.057),width:0.014,color:PanelMaterial.silver)
@@ -207,7 +261,7 @@ final class MetalPanelRenderer: NSObject, MTKViewDelegate {
             for tick in 0...10 {
                 let a = -Float.pi*0.75-Float(tick)/10 * .pi*1.5
                 let n=SIMD3<Float>(cos(a),sin(a),0)
-                mesh.line([c.x,c.y,0.075]+n*0.47,[c.x,c.y,0.075]+n*(tick%5==0 ? 0.59:0.54),width:0.012,color:layout.masterVolumeOnly ? PanelMaterial.silver:PanelMaterial.ink)
+                mesh.line([c.x,c.y,0.075]+n*0.47,[c.x,c.y,0.075]+n*(tick%5==0 ? 0.59:0.54),width:0.012,color:layout.masterVolumeOnly || layout.classic ? PanelMaterial.silver:PanelMaterial.ink)
             }
             let a = -Float.pi*0.75-v[i] * .pi*1.5
             let n=SIMD3<Float>(cos(a),sin(a),0)

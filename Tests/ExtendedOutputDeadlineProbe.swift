@@ -1,6 +1,7 @@
 // Opt in with --run-muted-output or --run-audible-output. Audible runs use reduced gain.
 // Temporarily sets the default output device to 96 kHz and restores its prior rate/buffer.
-// Compile with the four DSP sources, -O and -parse-as-library.
+// Use --cem --switch-slope for CEM transitions or --cem --fixed-12 for a 12 dB/oct control.
+// Compile with the DSP sources, -O and -parse-as-library.
 // Add -D SYNTH_TEST_HOST plus MIDIInputState.swift and HostedSynthAudioUnit.swift
 // to measure the public AU render/scheduled MIDI path with the same patch.
 import AVFoundation
@@ -16,6 +17,7 @@ private func seconds(_ clock: clockid_t) -> Double {
 private struct Point {
     var frames: UInt32=0
     var wall=0.0,cpu=0.0,sampleTime=0.0
+    var entry=0.0, callback=0.0, sampleTimeValid=false
 }
 private final class Capture {
     let done=DispatchSemaphore(value:0)
@@ -27,6 +29,7 @@ private final class Capture {
     var switchingPeakStep: Float = 0
     var previousSample: Float?
     var observedSwitches = 0
+    var heldVoiceLimits = Array(repeating: 0, count: ExpressionParameters.maximumVoices + 1)
     var heldNonfiniteBlocks = 0
     let target: UInt64
     init(rate: Double,duration: Double) {
@@ -38,6 +41,8 @@ private func makeUnit(rate: Double, params: SharedSynthParameters) throws -> Pro
     let fx=SharedEffects()
     params.set {
         $0.masterVolume=0.35
+        if CommandLine.arguments.contains("--cem") { $0.voiceCircuit = .cem }
+        if CommandLine.arguments.contains("--fixed-12") { $0.mainFilterSlope = .db12 }
         $0.expression.enabled=true;$0.expression.ladder=0.6
         $0.expression.oscillatorColor=0.5;$0.expression.mixerDrive=0.5;$0.expression.pan=0
         $0.envBRelease=8;$0.envARelease=8
@@ -156,6 +161,7 @@ private func writeProperty<T>(_ device:AudioObjectID,_ selector:AudioObjectPrope
         let pathName = "standalone DSP"
         #endif
         let source=AVAudioSourceNode(format:unit.outputBusses[0].format) { silent,timestamp,frames,buffers in
+            let entry = seconds(CLOCK_UPTIME_RAW)
             let phase = Double(capture.total) / rate
             let offset = phase - phase.rounded()
             let switching = switchSlope && phase > 0.8 && abs(offset) < 0.12
@@ -169,6 +175,7 @@ private func writeProperty<T>(_ device:AudioObjectID,_ selector:AudioObjectPrope
             let cpu=seconds(CLOCK_THREAD_CPUTIME_ID)-cpuStart,wall=seconds(CLOCK_UPTIME_RAW)-start
             // Ignore startup and leave margin before note-off on the control thread.
             if status == noErr, capture.count >= 100, capture.total < capture.target / 2 - UInt64(rate / 4) {
+                capture.heldVoiceLimits[unit.renderVoiceLimit] += 1
                 let output = UnsafeMutableAudioBufferListPointer(buffers)
                 if let samples = output[0].mData?.assumingMemoryBound(to: Float.self) {
                     var peak: Float = 0
@@ -190,8 +197,12 @@ private func writeProperty<T>(_ device:AudioObjectID,_ selector:AudioObjectPrope
             if !capture.frozen {
                 capture.status=status == noErr ? capture.status:status
                 if capture.count<capture.points.count {
-                    capture.points[capture.count]=Point(frames:frames,wall:wall,cpu:cpu,sampleTime:timestamp.pointee.mSampleTime)
-                    capture.count += 1;capture.total += UInt64(frames);capture.qos=qos_class_self().rawValue
+                    if capture.count == 0 { capture.qos=qos_class_self().rawValue }
+                    capture.points[capture.count]=Point(frames:frames, wall:wall, cpu:cpu,
+                        sampleTime:timestamp.pointee.mSampleTime, entry:entry,
+                        callback:seconds(CLOCK_UPTIME_RAW)-entry,
+                        sampleTimeValid:timestamp.pointee.mFlags.contains(.sampleTimeValid))
+                    capture.count += 1;capture.total += UInt64(frames)
                 } else { capture.overflow=true }
                 if capture.total>=capture.target || capture.overflow {
                     capture.frozen=true;capture.done.signal()
@@ -204,6 +215,7 @@ private func writeProperty<T>(_ device:AudioObjectID,_ selector:AudioObjectPrope
         engine.prepare();try engine.start()
         print("Capturing output (audible: \(audible)): \(Int(rate)) Hz, \(duration) seconds")
         let holdStart = ProcessInfo.processInfo.systemUptime
+        var switchTimes: [Double] = []
         if switchSlope {
             for second in 1..<Int(duration * 0.5) {
                 Thread.sleep(forTimeInterval:max(0, holdStart + Double(second) - ProcessInfo.processInfo.systemUptime))
@@ -213,6 +225,7 @@ private func writeProperty<T>(_ device:AudioObjectID,_ selector:AudioObjectPrope
                 #else
                 params.set { $0.mainFilterSlope = slope }
                 #endif
+                switchTimes.append(seconds(CLOCK_UPTIME_RAW))
                 capture.observedSwitches += 1
             }
         }
@@ -223,12 +236,31 @@ private func writeProperty<T>(_ device:AudioObjectID,_ selector:AudioObjectPrope
         guard completed && !capture.overflow && capture.status==noErr else { throw NSError(domain:"Probe render failed",code:Int(capture.status)) }
         let device=Array(capture.points.prefix(capture.count))
         let measured=Array(device.dropFirst(20))
-        let offsets = zip(measured, measured.dropFirst()).map { $1.sampleTime - $0.sampleTime - Double($0.frames) }
-        let gaps = offsets.filter { abs($0) > 0.5 }
-        let gapHistogram = Dictionary(grouping: gaps, by: { String(Int($0.rounded())) }).mapValues(\.count)
+        let gaps: [[String: Double]] = zip(measured, measured.dropFirst()).compactMap { previous, next in
+            guard previous.sampleTimeValid, next.sampleTimeValid else { return nil }
+            let frames = next.sampleTime - previous.sampleTime - Double(previous.frames)
+            guard abs(frames) > 0.5 else { return nil }
+            var detail = ["offset_frames": frames, "capture_seconds": next.entry - device[0].entry,
+                          "entry_spacing_ms": (next.entry - previous.entry) * 1000,
+                          "previous_callback_ms": previous.callback * 1000,
+                          "previous_render_ms": previous.wall * 1000,
+                          "next_callback_ms": next.callback * 1000]
+            if let closest = switchTimes.min(by: { abs($0-next.entry) < abs($1-next.entry) }) {
+                detail["since_nearest_switch_ms"] = (next.entry - closest) * 1000
+            }
+            return detail
+        }
+        let gapHistogram = Dictionary(grouping: gaps, by: { String(Int($0["offset_frames"]!.rounded())) }).mapValues(\.count)
         var report:[String:Any]=["sample_rate":rate,"requested_frames":requestedFrames,"requested_seconds":duration,"muted":!audible,
             "device":summary(device,rate:rate,qos:capture.qos),"timestamp_gaps":gaps.count,"timestamp_offset_histogram":gapHistogram,"render_path":pathName,
             "scope":"Extended adaptive polyphony with sixteen requested notes, eight-second releases, Sync/Poly-Mod, high resonance, ladder and all FX. Note-off halfway through capture. Measures core callback, excluding downstream mixer/driver. Held signal is checked at the source; physical speaker signal is not recaptured. Device rate and buffer restored on completion/errors."]
+        report["voice_circuit"] = CommandLine.arguments.contains("--cem") ? "cem" : "rev2"
+        report["initial_slope_db_oct"] = CommandLine.arguments.contains("--fixed-12") ? 12 : 24
+        report["timestamp_gap_events"] = gaps
+        report["missing_sample_timestamps"] = measured.filter { !$0.sampleTimeValid }.count
+        report["callback_max_ms"] = measured.map(\.callback).max()! * 1000
+        report["callback_deadline_misses"] = measured.filter { $0.callback > Double($0.frames)/rate }.count
+        report["held_voice_limit_histogram"] = Dictionary(uniqueKeysWithValues: capture.heldVoiceLimits.enumerated().filter { $0.element > 0 }.map { (String($0.offset), $0.element) })
         report["held_slope_switches"] = capture.observedSwitches
         if switchSlope {
             report["held_peak_sample_step_near_switch"] = capture.switchingPeakStep

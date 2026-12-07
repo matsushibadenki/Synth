@@ -44,16 +44,19 @@ struct InstrumentPanel: View {
     let switches: [PanelSwitch]
     let enabled: Bool
     let changed: () -> Void
+    var classic = false
+    var extendedControls = false
+    var accessory: ((Int) -> AnyView?)?
     var onUnavailable: () -> Void = {}
     @State private var gpuUnavailable=false
     @State private var dragStart=[Int:Double]()
-    @State private var panelColumns=1
+    @State private var panelWidth: CGFloat = 0
     @State private var hovering: Int?
 
     var body: some View {
         VStack(spacing:4) {
             GeometryReader { geo in
-                let layout=PanelLayout(columns:PanelLayout.columns(for:geo.size.width),showsKeyboard:false,omitsMasterVolume:true)
+                let layout=panelLayout(columns: PanelLayout.columns(for: geo.size.width, classic: classic))
                 ZStack(alignment:.topLeading) {
                     MetalInstrumentSurface(layout:layout,values:controls.map(\.normalized),activeNotes:[],switches:switches.map { $0.value.wrappedValue },unavailable:$gpuUnavailable)
                         .accessibilityHidden(true)
@@ -63,17 +66,25 @@ struct InstrumentPanel: View {
                     ForEach(0..<22,id: \.self) { bank in
                         switchControl(bank,layout:layout,size:geo.size)
                     }
+                    ForEach(Rev3.sections.indices, id: \.self) { bank in
+                        if let content = accessory?(bank) {
+                            let center = layout.accessoryCenter(bank)
+                            content
+                                .frame(width: max(1, geo.size.width * CGFloat(layout.bankWidth(bank) / (layout.width + 0.4)) - 16))
+                                .position(x: center.x * geo.size.width, y: center.y * geo.size.height)
+                        }
+                    }
                     ForEach(Rev3.sections.indices,id: \.self) { index in
                         printed(Rev3.sections[index].title,at:layout.point(layout.title(index)),size:geo.size,pointSize:geo.size.width/CGFloat(layout.width)*0.2,pill:true)
                     }
 
                 }
             }
-            .aspectRatio(CGFloat(PanelLayout(columns:panelColumns,showsKeyboard:false,omitsMasterVolume:true).aspect),contentMode:.fit)
+            .aspectRatio(CGFloat(panelLayout(columns: PanelLayout.columns(for: panelWidth, classic: classic)).aspect),contentMode:.fit)
             .overlay {
                 GeometryReader { proxy in
-                    Color.clear.onAppear { panelColumns=PanelLayout.columns(for:proxy.size.width) }
-                        .onChange(of:proxy.size.width) { width in panelColumns=PanelLayout.columns(for:width) }
+                    Color.clear.onAppear { panelWidth = proxy.size.width }
+                        .onChange(of:proxy.size.width) { width in panelWidth = width }
                 }.allowsHitTesting(false)
             }
             .frame(height:gpuUnavailable ? 0:nil)
@@ -85,6 +96,11 @@ struct InstrumentPanel: View {
         }
         .onChange(of:gpuUnavailable) { unavailable in if unavailable { onUnavailable() } }
 
+    }
+
+    private func panelLayout(columns: Int) -> PanelLayout {
+        PanelLayout(columns: columns, showsKeyboard: false, omitsMasterVolume: true,
+                    classic: classic, extendedControls: extendedControls, integratedFilter: accessory != nil)
     }
 
     private func control(_ index: Int, layout: PanelLayout, size: CGSize) -> some View {
@@ -128,11 +144,11 @@ struct InstrumentPanel: View {
         Text(text)
             .font(.system(size:max(9,min(13,pointSize)),weight:.semibold,design:.monospaced))
             .tracking(-0.25)
-            .foregroundStyle(Color(red:0.025,green:0.08,blue:0.085))
+            .foregroundStyle(classic ? Color(white: 0.88) : Color(red:0.025,green:0.08,blue:0.085))
             .lineLimit(1).minimumScaleFactor(0.75)
             .frame(width:width)
             .padding(.horizontal,pill ? 5:0).padding(.vertical,pill ? 1:0)
-            .overlay { if pill { Capsule().stroke(Color.black.opacity(0.6),lineWidth:0.7) } }
+            .overlay { if pill { Capsule().stroke((classic ? Color.white : Color.black).opacity(0.6),lineWidth:0.7) } }
             .position(x:point.x*size.width,y:point.y*size.height)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -141,7 +157,7 @@ struct InstrumentPanel: View {
     private func switchControl(_ bank: Int,layout: PanelLayout,size: CGSize) -> some View {
         let c=layout.toggle(bank),p=layout.point(c)
         return Group {
-            Button { switches[bank].value.wrappedValue.toggle(); changed() } label: { Color.clear.frame(width:44,height:28).contentShape(Rectangle()) }
+            Button { switches[bank].value.wrappedValue.toggle(); changed() } label: { Color.clear.frame(width:layout.usesClassicBays && (6...10).contains(bank) ? 34 : 44,height:28).contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .position(x:p.x*size.width,y:p.y*size.height)
                 .accessibilityLabel(switches[bank].title)

@@ -73,9 +73,15 @@ private func midiEvent(_ time:Int64,_ status:UInt8,_ a:UInt8,_ b:UInt8)->AURende
         check(b.unit.parameterStorage.snapshot().expression.enabled)
         var slopeEdit = a.unit.parameterStorage.snapshot()
         slopeEdit.mainFilterSlope = .db12
+        slopeEdit.voiceCircuit = .cem
         a.unit.applyUIParameters(slopeEdit)
         b.unit.fullState = a.unit.fullState
+        check(b.unit.parameterStorage.snapshot().voiceCircuit == .cem, "AU state must retain the voice circuit")
         check(b.unit.parameterStorage.snapshot().mainFilterSlope == .db12, "AU state must retain the main filter slope")
+        slopeEdit.voiceCircuit = .ssm
+        a.unit.applyUIParameters(slopeEdit)
+        b.unit.fullState = a.unit.fullState
+        check(b.unit.parameterStorage.snapshot().voiceCircuit == .ssm, "AU state must retain the SSM circuit")
         let original=b.unit.parameterStorage.snapshot()
         b.unit.fullState=["synth05.version":1,"synth05.parameters":Data([0])]
         check(b.unit.parameterStorage.snapshot()==original,"Invalid state must be rejected without partial edits")

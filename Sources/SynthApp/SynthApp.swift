@@ -64,16 +64,19 @@ struct ContentView: View {
                     .padding(.horizontal, 8)
                     .background(InstrumentFinish.recess)
 
+                    if expanded {
+                        if viewport.size.height < 420 {
+                            ScrollView { programmerPanel }
+                                .frame(height: min(88, viewport.size.height * 0.24))
+                        } else {
+                            programmerPanel
+                        }
+                    }
+
                     ScrollViewReader { scroll in
                         ScrollView {
                             VStack(spacing: 0) {
                                 Color.clear.frame(height: 0).id("workspace-start")
-                                if expanded {
-                                    ProgrammerPanel(file: $selectedFile, bank: $bank, program: $program,
-                                                    status: memoryStatus, recall: loadProgram, record: saveProgram,
-                                                    loadPreset: loadInstrumentPreset, compact: true)
-                                        .transition(reduceMotion ? .identity : .opacity)
-                                }
                                 VStack(spacing: 0) { workspace }
                                     .id(selectedTab)
                                     .transition(reduceMotion ? .identity : InterfaceMotion.panelTransition)
@@ -81,9 +84,6 @@ struct ContentView: View {
                             .animation(InterfaceMotion.panel.animation(reduced: reduceMotion), value: expanded)
                             .animation(InterfaceMotion.panel.animation(reduced: reduceMotion), value: selectedTab)
                             .animation(InterfaceMotion.selection.animation(reduced: reduceMotion), value: selectedEffect)
-                        }
-                        .onChange(of: programmerExpanded) { _ in
-                            scroll.scrollTo("workspace-start", anchor: .top)
                         }
                         .onChange(of: selectedTab) { _ in
                             scroll.scrollTo("workspace-start", anchor: .top)
@@ -144,14 +144,22 @@ struct ContentView: View {
             : instrumentText("Collapsed", "折りたたみ済み", "已折叠"))
     }
 
+    private var programmerPanel: some View {
+        ProgrammerPanel(file: $selectedFile, bank: $bank, program: $program,
+                        status: memoryStatus, recall: loadProgram, record: saveProgram,
+                        loadPreset: loadInstrumentPreset, compact: true)
+            .transition(reduceMotion ? .identity : .opacity)
+    }
+
     @ViewBuilder private var workspace: some View {
         switch selectedTab {
         case .synth:
-            SampleLoopPanel(patch: $parameters.sampleLoop, changed: apply)
             expressionPanel
-            mainFilterSlopeSelector
-            InstrumentPanel(controls: controls, switches: switches, enabled: engine.isRunning,
-                            changed: apply, onUnavailable: { showEditor = true })
+            InstrumentPanel(controls: controls, switches: switches, enabled: engine.isRunning, changed: apply,
+                            classic: !parameters.expression.enabled, extendedControls: parameters.expression.enabled,
+                            accessory: instrumentAccessory,
+                            onUnavailable: { showEditor = true })
+            SampleLoopPanel(patch: $parameters.sampleLoop, changed: apply)
             DisclosureGroup(isExpanded: $showEditor) {
                 nativeEditor
             } label: {
@@ -187,30 +195,49 @@ struct ContentView: View {
         }
     }
 
+    private func instrumentAccessory(_ bank: Int) -> AnyView? {
+        let extended = parameters.expression.enabled
+        if bank == 6 {
+            return AnyView(VStack(spacing: 4) {
+                if extended { ExpressionBankControls(bank: bank, parameters: $parameters.expression, changed: apply) }
+                mainFilterSlopeSelector
+            })
+        }
+        guard extended && ExpressionPanel.banks.contains(bank) else { return nil }
+        return AnyView(ExpressionBankControls(bank: bank, parameters: $parameters.expression, changed: apply))
+    }
+
     private var mainFilterSlopeSelector: some View {
         let selected = parameters.mainFilterSlope ?? .db24
         return HStack(spacing: 6) {
-            Text(instrumentText("MAIN FILTER", "メインフィルター", "主滤波器"))
-                .font(InstrumentFinish.legend(9))
-                .foregroundStyle(InstrumentFinish.muted)
-                .accessibilityAddTraits(.isHeader)
             ForEach(MainFilterSlope.allCases, id: \.self) { slope in
                 let title = "\(slope.rawValue) dB/oct"
                 Button {
                     parameters.mainFilterSlope = slope == .db24 ? nil : slope
                     apply()
                 } label: {
-                    Text(title).fixedSize().padding(.horizontal, 8).frame(minHeight: 32)
+                    Text(title).fixedSize().padding(.horizontal, 5).frame(minHeight: 32)
                 }
                 .buttonStyle(HardwareButtonStyle(selected: selected == slope))
                 .help(instrumentText("Set main filter to \(title)", "メインフィルターを \(title) に設定",
                                      "将主滤波器设为 \(title)"))
                 .accessibilityAddTraits(selected == slope ? .isSelected : [])
             }
-            Spacer(minLength: 0)
+            Menu {
+                Picker(instrumentText("Voice circuit", "ボイス回路", "声部电路"), selection: Binding(
+                    get: { parameters.voiceCircuit },
+                    set: { parameters.voiceCircuit = $0; apply() }
+                )) {
+                    Text("Rev.2").tag(nil as VoiceCircuit?)
+                    Text("CEM3340 / CEM3320").tag(VoiceCircuit.cem as VoiceCircuit?)
+                    Text("SSM2030 / 2040 / 2050 / 2020").tag(VoiceCircuit.ssm as VoiceCircuit?)
+                }
+            } label: {
+                Text(parameters.voiceCircuit?.panelLabel ?? "REV 2").fixedSize()
+            }
+            .help(instrumentText("Select voice circuit", "ボイス回路を選択", "选择声部电路"))
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 4)
+        .foregroundStyle(InstrumentFinish.ink)
     }
 
     private func performanceKeyboard(width: CGFloat, height: CGFloat) -> some View {
@@ -274,7 +301,7 @@ struct ContentView: View {
             PanelScrew()
             VStack(alignment:.leading,spacing:1) {
                 Text("SYNTH/05").font(InstrumentFinish.wordmark).tracking(1).foregroundStyle(InstrumentFinish.ink)
-                Text("REV 2 · \(parameters.expression.enabled ? "5–16" : "5") VOICES / 2 VCO").font(InstrumentFinish.legend(8)).tracking(0.6).foregroundStyle(InstrumentFinish.muted)
+                Text("\(parameters.voiceCircuit?.panelLabel ?? "REV 2") · \(parameters.expression.enabled ? "5–16" : "5") VOICES / 2 VCO").font(InstrumentFinish.legend(8)).tracking(0.6).foregroundStyle(InstrumentFinish.muted)
             }.fixedSize()
         }
     }
@@ -322,6 +349,7 @@ struct ContentView: View {
         VStack(alignment:.leading,spacing:18) {
             ForEach(Rev3.sections.indices,id:\.self) { index in
                 VStack(alignment:.leading,spacing:8) {
+                    if let accessory = instrumentAccessory(index) { accessory }
                     Text(Rev3.sections[index].title).font(.system(.caption,design:.monospaced)).foregroundStyle(.mint)
                     ForEach(Rev3.sections[index].knobs.filter { $0 != 25 },id:\.self) { knob in editorControl(knob) }
                     ForEach(Rev3.sections[index].switches,id:\.self) { index in

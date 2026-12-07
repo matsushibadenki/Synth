@@ -141,6 +141,16 @@ private func checkBudget() {
     precondition(budget.limit == 5)
     apply(0.3, buffers: 4_500)
     precondition(budget.limit == 16)
+
+    let short = 64.0 / 96000
+    for _ in 0..<200 { budget.observe(elapsed: short * 0.4, duration: short, demanding: true) }
+    budget.observe(elapsed: short * 1.3, duration: short, demanding: true)
+    precondition(budget.limit == 16, "An isolated late 64-frame callback must keep the existing voices")
+    for _ in 0..<12 {
+        budget.observe(elapsed: short * 0.95, duration: short, demanding: true)
+        budget.observe(elapsed: short * 0.55, duration: short, demanding: true)
+    }
+    precondition(budget.limit < 16, "Repeated nonconsecutive short-buffer pressure must reserve headroom")
 }
 
 try checkPolyphony()

@@ -98,6 +98,7 @@ targets:
         buildPhase: resources
     settings:
       base:
+        DEVELOPMENT_TEAM: 3WH28SSRZC
         PRODUCT_BUNDLE_IDENTIFIER: com.synth05.Synth
         TARGETED_DEVICE_FAMILY: '1,2'
     info:
@@ -124,6 +125,7 @@ targets:
       - Sources/SynthAudioUnit
     settings:
       base:
+        DEVELOPMENT_TEAM: 3WH28SSRZC
         PRODUCT_BUNDLE_IDENTIFIER: com.synth05.Synth.AudioUnit
         PRODUCT_NAME: SYNTH05AudioUnit
         TARGETED_DEVICE_FAMILY: '1,2'

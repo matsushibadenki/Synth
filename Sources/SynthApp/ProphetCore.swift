@@ -161,6 +161,9 @@ private struct VoiceCard {
 private enum EnvelopeShape {
     static let attackTarget: Double = 1.26
     static let attackRate = Float(log(attackTarget / (attackTarget - 1)))
+    // Effective charge asymptote relative to the 2050's +10 V comparator.
+    static let ssmAttackTarget = 1.3
+    static let ssmAttackRate = Float(log(ssmAttackTarget / (ssmAttackTarget - 1)))
     static let rev2FilterAttackTarget: Double = 4
     static let rev2FilterAttackRate = Float(log(4.0 / 3.0))
 }
@@ -168,9 +171,11 @@ private enum EnvelopeShape {
 private struct EnvelopeCoefficients {
     var attack: Float, decay: Float, release: Float, sustain: Float, sustainSlew: Float
     var attackTarget: Double
-    init(attack: Float, decay: Float, sustain: Float, release: Float, sr: Float, rev2Filter: Bool = false) {
-        attackTarget = rev2Filter ? EnvelopeShape.rev2FilterAttackTarget : EnvelopeShape.attackTarget
-        let attackRate = rev2Filter ? EnvelopeShape.rev2FilterAttackRate : EnvelopeShape.attackRate
+    init(attack: Float, decay: Float, sustain: Float, release: Float, sr: Float, rev2Filter: Bool = false, ssm: Bool = false) {
+        attackTarget = ssm ? EnvelopeShape.ssmAttackTarget
+            : (rev2Filter ? EnvelopeShape.rev2FilterAttackTarget : EnvelopeShape.attackTarget)
+        let attackRate = ssm ? EnvelopeShape.ssmAttackRate
+            : (rev2Filter ? EnvelopeShape.rev2FilterAttackRate : EnvelopeShape.attackRate)
         self.attack = -expm1f(-attackRate / max(1,attack*sr))
         self.decay = -expm1f(-4.60517 / max(1,decay*sr))
         self.release = -expm1f(-9.21034 / max(1,release*sr))
@@ -185,6 +190,11 @@ private struct EnvelopeCoefficients {
         release += (target.release-release)*coefficient
         sustain += (target.sustain-sustain)*coefficient
         sustainSlew=target.sustainSlew
+        if attackTarget != target.attackTarget {
+            let difference = target.attackTarget - attackTarget
+            attackTarget = abs(difference) < 0.00001
+                ? target.attackTarget : attackTarget + difference * Double(coefficient)
+        }
     }
 }
 
@@ -276,6 +286,13 @@ enum AnalogSignalPath {
         // gain and third-order coefficient: 0.35² × 2/3.
         return current / sqrtf(1 + 0.08166667 * current * current)
     }
+
+    // SSM2020 in linear-control mode: the differential input cell limits
+    // signal current before the unipolar control current scales it.
+    @inline(__always) static func ssmAmplifier(_ input: Float, envelope: Float, gain: Float) -> Float {
+        if envelope == 0 { return 0 }
+        return (input / sqrtf(1 + 0.12 * input * input)) * envelope * gain
+    }
 }
 
 private struct CurtisFilter {
@@ -292,14 +309,22 @@ private struct CurtisFilter {
         resonanceCompensation = rev2 ? 0.16 : 0
     }
 
-    mutating func process(_ input: Float, cutoff: Float, resonance: Float, sampleRate: Float, sharedTangent: Float? = nil) -> Float {
+    mutating func process(_ input: Float, cutoff: Float, resonance: Float, sampleRate: Float, sharedTangent: Float? = nil, circuit: VoiceCircuit? = nil) -> Float {
         let g = sharedTangent ?? tanf(.pi*min(sampleRate*0.4,max(5,cutoff))/sampleRate)
-        return process(input, tangent: g, resonance: resonance)
+        return process(input, tangent: g, resonance: resonance, circuit: circuit)
     }
 
-    @inline(__always) mutating func process(_ input: Float, tangent g: Float, resonance: Float) -> Float {
+    @inline(__always) mutating func process(_ input: Float, tangent g: Float, resonance: Float, circuit: VoiceCircuit? = nil) -> Float {
         let k = min(4.5,max(0,resonance)*4.4)
-        let drive = AnalogSignalPath.mixer(input) * (1 + resonanceCompensation * k)
+        let cem = circuit == .cem
+        let drive = AnalogSignalPath.mixer(input) * (1 + (cem ? 0 : resonanceCompensation) * k)
+        // SSM2040 uses four identical transconductance stages and an
+        // external feedback path. Values are normalized model coefficients.
+        let curvature = circuit == nil ? currentCurvature : SIMD4<Float>(repeating: cem ? 1.96 : 1.44)
+        // Separate voltage-controlled feedback cell. Its normalized current limit
+        // is a model coefficient. The slope is part of the implicit Jacobian.
+        let feedbackCurvature: Float = 0.36
+        let limitedFeedback = cem && k > 0
         // Hold the cutoff CV over each integration interval. Both endpoint
         // currents use the same coefficient, including after a sudden CV step.
         // Store voltage and unscaled current separately so the previous cutoff
@@ -315,8 +340,10 @@ private struct CurtisFilter {
         y.z=y.y*G+memory.z
         y.w=y.z*G+memory.w
         for _ in 0..<(g > 0.5 ? 4 : 3) {
-            let voltage=SIMD4(drive-k*y.w,y.x,y.y,y.z)-y
-            let inverse=1/(1+currentCurvature*voltage*voltage).squareRoot()
+            let gain = limitedFeedback ? 1 / sqrtf(1 + feedbackCurvature * y.w * y.w) : 1
+            let feedbackSlope = limitedFeedback ? k * gain * gain * gain : k
+            let voltage=SIMD4(drive-k*y.w*gain,y.x,y.y,y.z)-y
+            let inverse=1/(1+curvature*voltage*voltage).squareRoot()
             let current = voltage * inverse
             let derivative = inverse * inverse * inverse
             let residual = y - history - g * current
@@ -326,7 +353,7 @@ private struct CurtisFilter {
             // Eliminate the lower-bidiagonal Jacobian plus its feedback corner.
             let tail=(C.y*B.z+C.z)*B.w+C.w
             var delta=SIMD4<Float>.zero
-            delta.x=(C.x-k*B.x*tail)/(1+k*B.x*B.y*B.z*B.w)
+            delta.x=(C.x-feedbackSlope*B.x*tail)/(1+feedbackSlope*B.x*B.y*B.z*B.w)
             delta.y=B.y*delta.x+C.y
             delta.z=B.z*delta.y+C.z
             delta.w=B.w*delta.z+C.w
@@ -334,15 +361,16 @@ private struct CurtisFilter {
             if max(max(abs(delta.x), abs(delta.y)), max(abs(delta.z), abs(delta.w))) < 0.00002 {
                 // Reuse the Jacobian to recover the current at the accepted
                 // voltage. The remaining error is quadratic in the correction.
-                let voltageChange = SIMD4(-k * delta.w, delta.x, delta.y, delta.z) - delta
+                let voltageChange = SIMD4(-feedbackSlope * delta.w, delta.x, delta.y, delta.z) - delta
                 previousCurrent = current + derivative * voltageChange
                 capacitors = y
                 return y.w
             }
         }
         capacitors = y
-        let voltage = SIMD4(drive - k * y.w, y.x, y.y, y.z) - y
-        previousCurrent = voltage / (1 + currentCurvature * voltage * voltage).squareRoot()
+        let gain = limitedFeedback ? 1 / sqrtf(1 + feedbackCurvature * y.w * y.w) : 1
+        let voltage = SIMD4(drive - k * y.w * gain, y.x, y.y, y.z) - y
+        previousCurrent = voltage / (1 + curvature * voltage * voltage).squareRoot()
         return y.w
     }
 }
@@ -425,10 +453,36 @@ enum PWMPulse {
     }
     @inline(__always) static func sample(phase: Float,width: Float,step: Float,widthStep: Float) -> Float {
         let pw=min(0.99,max(0.01,width))
-        let shifted=(phase-pw+1).truncatingRemainder(dividingBy:1)
+        let wrapped = phase - pw + 1
+        // Normalized phase and clamped duty put this inside [0, 2).
+        // Subtract the period only at the wrap; the BLEP still sees the
+        // same rounded phase and relative edge speed as before.
+        let shifted = wrapped >= 1 ? wrapped - 1 : wrapped
         let relativeStep=min(0.5,abs(step-widthStep))
         return (phase<pw ? 1:-1)+blep(phase,step)-blep(shifted,relativeStep)
     }
+}
+
+// The CEM3340 integrates alternating currents into a timing capacitor.
+// Phase represents its charge/discharge cycle. The saw buffer folds the
+// falling half back into an ascending ramp. Outputs are normalized at the mixer.
+enum CEM3340 {
+    @inline(__always) static func triangle(phase: Float) -> Float {
+        1 - abs(4 * phase - 2)
+    }
+}
+
+// The SSM2030 charges a saw capacitor and uses a one-shot discharge.
+// Its pseudo-triangle is a separate folded output with rounded corners.
+enum SSM2030 {
+    @inline(__always) static func triangle(phase: Float) -> Float {
+        let fold = 1 - abs(4 * phase - 2)
+        return fold * (1.18 - 0.18 * fold * fold)
+    }
+}
+
+@inline(__always) private func oscillatorSaw(_ ramp: Float, circuit: VoiceCircuit?) -> Float {
+    circuit == nil ? AnalogOscillatorShape.saw(ramp: ramp) : ramp
 }
 
 /// Two-sample polynomial BLEP at the actual fractional wrap/reset time.
@@ -437,10 +491,10 @@ struct SyncEdgeOscillator {
     private var previous: Float=0
     // Specialized held-pulse path, optionally summed with saw, without a reset.
     // Edge order/arithmetic match the general solver without unused reset logic.
-    @inline(__always) private mutating func heldWaveform(start: Double,step: Double,width: Float,widthStep: Float,saw: Bool) -> Float {
+    @inline(__always) private mutating func heldWaveform(start: Double,step: Double,width: Float,widthStep: Float,saw: Bool,circuit: VoiceCircuit?) -> Float {
         let pw=Double(min(0.99,max(0.01,width))),prior=pw-Double(widthStep)
         let t=start-floor(start)
-        let startSaw: Float=saw ? AnalogOscillatorShape.saw(ramp: Float(2*t-1)):0
+        let startSaw: Float=saw ? oscillatorSaw(Float(2*t-1), circuit: circuit):0
         let jump: Float=(startSaw+(t<prior+Double(widthStep) ? 1:-1))-(startSaw+(t<prior ? 1:-1))
         var before: Float=jump*0.5,after: Float=0
         func edge(_ jump: Float,_ time: Double) {
@@ -457,12 +511,12 @@ struct SyncEdgeOscillator {
         }
         let result=previous+before
         let endPhase=end-floor(end)
-        previous=(saw ? AnalogOscillatorShape.saw(ramp: Float(2*endPhase-1)):0)+(endPhase<pw ? 1:-1)+after
+        previous=(saw ? oscillatorSaw(Float(2*endPhase-1), circuit: circuit):0)+(endPhase<pw ? 1:-1)+after
         return result
     }
-    mutating func sample(start: Double,step: Double,resetFraction: Double?,width: Float,saw: Bool,pulse: Bool,widthStep: Float = 0,widthJump: Bool = false) -> Float {
+    mutating func sample(start: Double,step: Double,resetFraction: Double?,width: Float,saw: Bool,pulse: Bool,widthStep: Float = 0,widthJump: Bool = false,circuit: VoiceCircuit? = nil) -> Float {
         if widthJump && pulse && resetFraction == nil {
-            return heldWaveform(start:start,step:step,width:width,widthStep:widthStep,saw:saw)
+            return heldWaveform(start:start,step:step,width:width,widthStep:widthStep,saw:saw,circuit:circuit)
         }
         let pw=Double(min(0.99,max(0.01,width)))
         var before: Float=0, after: Float=0
@@ -470,7 +524,7 @@ struct SyncEdgeOscillator {
         var widthMotion=Double(widthStep)
         func value(_ phase: Double,_ time: Double = 1) -> Float {
             let t=phase-floor(phase),boundary=priorWidth+widthMotion*time
-            return (saw ? AnalogOscillatorShape.saw(ramp: Float(2*t-1)):0)+(pulse ? (t<boundary ? 1:-1):0)
+            return (saw ? oscillatorSaw(Float(2*t-1), circuit: circuit):0)+(pulse ? (t<boundary ? 1:-1):0)
         }
         func edge(_ jump: Float,_ time: Double) {
             let t=Float(min(1,max(0,time)))
@@ -631,24 +685,43 @@ private struct PolyphonyBudget {
     private var overloadedBuffers = 0
     private var spare = 0.0
     private var cooldown = 0.0
+    private var shortBufferPressure = 0.0
 
     mutating func observe(elapsed: Double, duration: Double, demanding: Bool) {
         cooldown = max(0, cooldown - duration)
         let load = elapsed / duration
+        // A sub-millisecond buffer leaves little room for the output graph.
+        // Preserve evidence across short recoveries between bursts instead of
+        // waiting for consecutive misses. A single late render still decays.
+        let shortBuffer = duration < 0.001
+        if shortBuffer && limit > ExpressionParameters.minimumVoices {
+            if load >= 0.75 {
+                shortBufferPressure += duration * min(4, (load - 0.7) * 8)
+            } else {
+                shortBufferPressure = max(0, shortBufferPressure - duration * 0.12)
+            }
+        } else {
+            shortBufferPressure = 0
+        }
         if load >= 0.9 {
-            spare = 0
             overloaded += duration
             overloadedBuffers += 1
-            if overloaded >= 0.012, overloadedBuffers >= 3, limit > ExpressionParameters.minimumVoices {
-                limit -= 1
-                overloaded = 0
-                overloadedBuffers = 0
-                cooldown = 3
-            }
         } else {
             overloaded = 0
             overloadedBuffers = 0
-            spare = demanding && load < 0.65 && cooldown == 0 ? spare + duration : 0
+        }
+
+        let sustainedOverload = overloaded >= 0.012 && overloadedBuffers >= 3
+        if (sustainedOverload || shortBufferPressure >= 0.008), limit > ExpressionParameters.minimumVoices {
+            limit -= 1
+            shortBufferPressure = 0
+            overloaded = 0
+            overloadedBuffers = 0
+            spare = 0
+            cooldown = 3
+        } else {
+            let canRecover = demanding && cooldown == 0 && load < (shortBuffer ? 0.58 : 0.65)
+            spare = canRecover ? spare + duration : 0
             if spare >= 0.12, limit < ExpressionParameters.maximumVoices {
                 limit += 1
                 spare = 0
@@ -673,6 +746,9 @@ class ProphetLikeAudioUnit: AUAudioUnit {
     private var voices = (0..<ExpressionParameters.maximumVoices).map { VoiceState(index: $0) }
     private var voiceLimit = ExpressionParameters.minimumVoices
     private var polyphony = PolyphonyBudget()
+
+    // Read from the render thread after a callback for device diagnostics.
+    var renderVoiceLimit: Int { voiceLimit }
 
     func recordRenderTime(since start: UInt64, frames: UInt32) {
         guard !isRenderingOffline, frames > 0, renderParameters.expression.enabled else { return }
@@ -828,6 +904,8 @@ class ProphetLikeAudioUnit: AUAudioUnit {
             if let override=self.renderParameterOverride { self.renderParameters=override }
             else if let latest = self.parameterStorage.trySnapshot() { self.renderParameters = latest }
             let p = self.renderParameters
+            let circuit = p.voiceCircuit
+            let ssm = circuit == .ssm
             if let configuration=self.effectStorage.trySnapshot() { rack.prepare(configuration) }
             var eventCount = 0
             var eventOverflow = false
@@ -925,11 +1003,11 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                 self.voices[vi].filterCoefficientTarget = EnvelopeCoefficients(
                     attack:p.envAAttack*card.filterTimes.x,decay:p.envADecay*card.filterTimes.y,
                     sustain:p.envASustain+card.filterSustain*p.envASustain*(1-p.envASustain),
-                    release:p.releaseEnabled ? p.envARelease*card.filterTimes.z : 0.005,sr:sr,rev2Filter:true)
+                    release:p.releaseEnabled ? p.envARelease*card.filterTimes.z : 0.005,sr:sr,rev2Filter:true,ssm:ssm)
                 self.voices[vi].ampCoefficientTarget = EnvelopeCoefficients(
                     attack:p.envBAttack*card.amplifierTimes.x,decay:p.envBDecay*card.amplifierTimes.y,
                     sustain:p.envBSustain+card.amplifierSustain*p.envBSustain*(1-p.envBSustain),
-                    release:p.releaseEnabled ? p.envBRelease*card.amplifierTimes.z : 0.005,sr:sr)
+                    release:p.releaseEnabled ? p.envBRelease*card.amplifierTimes.z : 0.005,sr:sr,ssm:ssm)
                 if initializeControls || !self.voices[vi].coefficientsInitialized {
                     self.voices[vi].coefficientsInitialized = true
                     self.voices[vi].filterCoefficients=self.voices[vi].filterCoefficientTarget
@@ -1040,7 +1118,7 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                             var poly = self.smoothedPolyMod.x * voiceBuffer[vi].filterEnvelope.level
                             if self.smoothedPolyMod.y != 0 {
                                 var sourcePulseB: Float=0
-                                var sourceB = self.oscillator(phase:voiceBuffer[vi].phaseB, saw:p.oscBSaw, triangle:p.oscBTriangle, pulse:p.oscBPulse, width:pwB, step:min(0.45,hzB/sr),widthStep:widthStepB,pulseSample:&sourcePulseB)
+                                var sourceB = self.oscillator(phase:voiceBuffer[vi].phaseB, saw:p.oscBSaw, triangle:p.oscBTriangle, pulse:p.oscBPulse, width:pwB, step:min(0.45,hzB/sr),widthStep:widthStepB,pulseSample:&sourcePulseB,circuit:circuit)
                                 if noisePWMMix>0 && p.lfoToPWB && p.oscBPulse && self.smoothedPolyMod.y>0.000001 {
                                     let currentStep=min(0.45,hzB/sr)
                                     sourceB += PWMPulse.heldCorrection(phase:voiceBuffer[vi].phaseB,
@@ -1081,15 +1159,15 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                             let widthStepA=pwA-(voiceBuffer[vi].previousWidthA ?? pwA)
                             voiceBuffer[vi].previousWidthA=pwA
                             let correctedA=p.oscSync ? voiceBuffer[vi].syncOscillator.sample(start:startPhaseA,step:Double(hzA/sr),
-                                resetFraction:syncFraction,width:pwA,saw:p.oscASaw,pulse:p.oscAPulse,widthStep:widthStepA) : 0
+                                resetFraction:syncFraction,width:pwA,saw:p.oscASaw,pulse:p.oscAPulse,widthStep:widthStepA,circuit:circuit) : 0
                             var pulseA: Float=0,pulseB: Float=0
-                            var oscA = p.oscSync ? correctedA : self.oscillator(phase:voiceBuffer[vi].phaseA, saw:p.oscASaw, triangle:false, pulse:p.oscAPulse, width:pwA, step:hzA/sr,widthStep:widthStepA,pulseSample:&pulseA)
-                            var oscB = self.oscillator(phase:voiceBuffer[vi].phaseB, saw:p.oscBSaw, triangle:p.oscBTriangle, pulse:p.oscBPulse, width:pwB, step:hzB/sr,widthStep:widthStepB,pulseSample:&pulseB)
+                            var oscA = p.oscSync ? correctedA : self.oscillator(phase:voiceBuffer[vi].phaseA, saw:p.oscASaw, triangle:false, pulse:p.oscAPulse, width:pwA, step:hzA/sr,widthStep:widthStepA,pulseSample:&pulseA,circuit:circuit)
+                            var oscB = self.oscillator(phase:voiceBuffer[vi].phaseB, saw:p.oscBSaw, triangle:p.oscBTriangle, pulse:p.oscBPulse, width:pwB, step:hzB/sr,widthStep:widthStepB,pulseSample:&pulseB,circuit:circuit)
                             if noisePWMMix>0 && p.lfoToPWA && p.oscAPulse {
                                 if p.oscSync {
                                     let held=voiceBuffer[vi].noiseSyncA.sample(start:startPhaseA,step:Double(hzA/sr),
                                         resetFraction:syncFraction,width:pwA,saw:p.oscASaw,pulse:true,
-                                        widthStep:widthStepA,widthJump:true)
+                                        widthStep:widthStepA,widthJump:true,circuit:circuit)
                                     oscA += (held-correctedA)*noisePWMMix
                                 } else {
                                     oscA += PWMPulse.heldCorrection(phase:voiceBuffer[vi].phaseA,step:hzA/sr,baselineStep:hzA/sr,
@@ -1140,7 +1218,7 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                             let coefficients = cutoffTable.coefficients(cutoffNorm)
                             let resonance = controls[1] * card.resonanceGain
                             let filterInput = mix + white * 0.0000001
-                            var filtered = voiceBuffer[vi].filter.process(filterInput, tangent: coefficients.x, resonance: resonance)
+                            var filtered = voiceBuffer[vi].filter.process(filterInput, tangent: coefficients.x, resonance: resonance, circuit: circuit)
                             // Both taps use the same four-stage feedback and
                             // capacitor state, including during slope changes.
                             if self.twoPoleMix > 0 {
@@ -1156,7 +1234,10 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                             // AC coupling removes pulse-width DC before the final VCA.
                             let coupled = filtered-voiceBuffer[vi].dcInput+rates.dcPole*voiceBuffer[vi].dcOutput
                             voiceBuffer[vi].dcInput = filtered; voiceBuffer[vi].dcOutput = coupled
-                            let voiceOut = AnalogSignalPath.amplifier(coupled,envelope:voiceBuffer[vi].ampEnvelope.level,gain:card.amplifierGain)
+                            let envelope = voiceBuffer[vi].ampEnvelope.level
+                            let voiceOut = ssm
+                                ? AnalogSignalPath.ssmAmplifier(coupled, envelope: envelope, gain: card.amplifierGain)
+                                : AnalogSignalPath.amplifier(coupled, envelope: envelope, gain: card.amplifierGain)
                             // Slew changes on a reused voice; first attacks keep their exact gain.
                             if voiceBuffer[vi].velocityGain != voiceBuffer[vi].velocity {
                                 let delta=voiceBuffer[vi].velocity-voiceBuffer[vi].velocityGain
@@ -1176,7 +1257,9 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                     }
                     var mono = self.decimator.output()
                     self.referencePhase += 2 * .pi * 440 / hostRate
-                    self.referencePhase.formTruncatingRemainder(dividingBy: 2 * .pi)
+                    if self.referencePhase >= 2 * .pi {
+                        self.referencePhase.formTruncatingRemainder(dividingBy: 2 * .pi)
+                    }
                     if p.referenceA440 {
                         let reference = sinf(self.referencePhase)*0.35
                         mono += reference*0.18
@@ -1272,23 +1355,29 @@ class ProphetLikeAudioUnit: AUAudioUnit {
     }
 
     private func oscillator(phase: Double, saw: Bool, triangle: Bool, pulse: Bool, width: Float, step: Float,
-                            widthStep: Float = 0,pulseSample: inout Float) -> Float {
+                            widthStep: Float = 0,pulseSample: inout Float,circuit: VoiceCircuit?) -> Float {
         let phase = Float(phase)
-        let a=saw ? evalOsc(phase:phase,waveform:0,pulseWidth:width,step:step):0
-        let b=triangle ? evalOsc(phase:phase,waveform:1,pulseWidth:width,step:step):0
+        let a=saw ? evalOsc(phase:phase,waveform:0,pulseWidth:width,step:step,circuit:circuit):0
+        let b=triangle ? evalOsc(phase:phase,waveform:1,pulseWidth:width,step:step,circuit:circuit):0
         pulseSample=pulse ? evalOsc(phase:phase,waveform:2,pulseWidth:width,step:step,widthStep:widthStep):0
         return a+b+pulseSample
     }
 
-    private func evalOsc(phase: Float, waveform: Int, pulseWidth: Float, step: Float, widthStep: Float = 0) -> Float {
+    private func evalOsc(phase: Float, waveform: Int, pulseWidth: Float, step: Float, widthStep: Float = 0,circuit: VoiceCircuit? = nil) -> Float {
         switch waveform {
         case 1:
             let n = phase / (2.0 * .pi)
-            return AnalogOscillatorShape.triangle(phase: n)
+            switch circuit {
+            case .cem: return CEM3340.triangle(phase: n)
+            case .ssm: return SSM2030.triangle(phase: n)
+            case nil: return AnalogOscillatorShape.triangle(phase: n)
+            }
         case 2:
             return PWMPulse.sample(phase:phase/(2 * .pi),width:pulseWidth,step:step,widthStep:widthStep)
         default:
-            return AnalogOscillatorShape.saw(ramp: phase / .pi - 1) - polyBLEP(phase / (2 * .pi), step)
+            let ramp = phase / .pi - 1
+            let saw = oscillatorSaw(ramp, circuit: circuit)
+            return saw - polyBLEP(phase / (2 * .pi), step)
         }
     }
 
