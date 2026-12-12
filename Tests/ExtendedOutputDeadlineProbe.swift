@@ -1,4 +1,6 @@
 // Opt in with --run-muted-output or --run-audible-output. Audible runs use reduced gain.
+// Use --device-only for a low-level pilot tone with no synth render.
+// Use --switch-fx to swap two routed effects during held notes.
 // Temporarily sets the default output device to 96 kHz and restores its prior rate/buffer.
 // Use --cem --switch-slope for CEM transitions or --cem --fixed-12 for a 12 dB/oct control.
 // Compile with the DSP sources, -O and -parse-as-library.
@@ -18,26 +20,23 @@ private struct Point {
     var frames: UInt32=0
     var wall=0.0,cpu=0.0,sampleTime=0.0
     var entry=0.0, callback=0.0, sampleTimeValid=false
+    var peak: Float = 0, peakStep: Float = 0
+    var nonfinite = false, voiceLimit = 0
 }
 private final class Capture {
     let done=DispatchSemaphore(value:0)
     var points: [Point]
     var count=0,total: UInt64=0,frozen=false,overflow=false
     var status: OSStatus=0,qos: UInt32=0
-    var heldSilentBlocks = 0
-    var heldPeakStep: Float = 0
-    var switchingPeakStep: Float = 0
     var previousSample: Float?
     var observedSwitches = 0
-    var heldVoiceLimits = Array(repeating: 0, count: ExpressionParameters.maximumVoices + 1)
-    var heldNonfiniteBlocks = 0
-    let target: UInt64
+    let duration: Double
     init(rate: Double,duration: Double) {
-        target=UInt64(rate*duration)
+        self.duration = duration
         points=Array(repeating:Point(),count:Int(ceil(rate*duration/16))+2048)
     }
 }
-private func makeUnit(rate: Double, params: SharedSynthParameters) throws -> ProphetLikeAudioUnit {
+private func makeUnit(rate: Double, params: SharedSynthParameters, document: FXDocument) throws -> ProphetLikeAudioUnit {
     let fx=SharedEffects()
     params.set {
         $0.masterVolume=0.35
@@ -50,9 +49,6 @@ private func makeUnit(rate: Double, params: SharedSynthParameters) throws -> Pro
         $0.polyModOscB=0.7;$0.polyModToFreqA=true;$0.polyModToFilter=true;$0.polyModToPWA=true
         $0.resonance=1
     }
-    var document=FXDocument.initial
-    for i in 1...6 { document.nodes[i].settings.enabled=true }
-    document.nodes[EffectKind.studio.rawValue].settings.mode=2
     fx.set(try document.configuration())
     #if SYNTH_TEST_HOST
     let unit = try HostedSynthAudioUnit(componentDescription: AudioComponentDescription(
@@ -151,8 +147,19 @@ private func writeProperty<T>(_ device:AudioObjectID,_ selector:AudioObjectPrope
         guard actualFrames==requestedFrames,abs(rate-96000)<1 else { throw NSError(domain:"Probe device format mismatch",code:2) }
         precondition(rate>0)
         let params = SharedSynthParameters()
-        let unit=try makeUnit(rate:rate, params:params),capture=Capture(rate:rate,duration:duration)
-        let switchSlope = CommandLine.arguments.contains("--switch-slope")
+        let deviceOnly = CommandLine.arguments.contains("--device-only")
+        let switchFX = !deviceOnly && CommandLine.arguments.contains("--switch-fx")
+        var document = FXDocument.initial
+        for i in 1...6 { document.nodes[i].settings.enabled = true }
+        document.nodes[EffectKind.studio.rawValue].settings.mode = 2
+        let originalFX = try document.configuration()
+        var swapped = document
+        // Exchange Dimension and reverb, keeping all six processors connected.
+        let chain = [0, 2, 1, 3, 4, 5, 6, 8]
+        swapped.edges = zip(chain, chain.dropFirst()).map { FXEdge(from: $0, to: $1, port: "in") }
+        let alternateFX = try swapped.configuration()
+        let unit=try makeUnit(rate:rate, params:params, document:document),capture=Capture(rate:rate,duration:duration)
+        let switchSlope = !deviceOnly && CommandLine.arguments.contains("--switch-slope")
         #if SYNTH_TEST_HOST
         let render = unit.renderBlock
         let pathName = "public Audio Unit render and scheduled MIDI"
@@ -162,35 +169,42 @@ private func writeProperty<T>(_ device:AudioObjectID,_ selector:AudioObjectPrope
         #endif
         let source=AVAudioSourceNode(format:unit.outputBusses[0].format) { silent,timestamp,frames,buffers in
             let entry = seconds(CLOCK_UPTIME_RAW)
-            let phase = Double(capture.total) / rate
-            let offset = phase - phase.rounded()
-            let switching = switchSlope && phase > 0.8 && abs(offset) < 0.12
             var flags=AudioUnitRenderActionFlags(),time=timestamp.pointee
             let start=seconds(CLOCK_UPTIME_RAW),cpuStart=seconds(CLOCK_THREAD_CPUTIME_ID)
-            #if SYNTH_TEST_HOST
-            let status = render(&flags, &time, frames, 0, buffers, nil)
-            #else
-            let status = render(&flags, &time, frames, 0, buffers, nil, nil)
-            #endif
+            let status: OSStatus
+            if deviceOnly {
+                // Same AVAudioEngine and output graph. A quiet, continuous test
+                // signal keeps this control on the audible output path.
+                let output = UnsafeMutableAudioBufferListPointer(buffers)
+                for channel in output {
+                    guard let data = channel.mData?.assumingMemoryBound(to: Float.self) else { continue }
+                    for frame in 0..<Int(frames) {
+                        data[frame] = 0.01 * sinf(Float((capture.total + UInt64(frame)) % 240) * (2 * .pi / 240))
+                    }
+                }
+                status = noErr
+            } else {
+                #if SYNTH_TEST_HOST
+                status = render(&flags, &time, frames, 0, buffers, nil)
+                #else
+                status = render(&flags, &time, frames, 0, buffers, nil, nil)
+                #endif
+            }
             let cpu=seconds(CLOCK_THREAD_CPUTIME_ID)-cpuStart,wall=seconds(CLOCK_UPTIME_RAW)-start
-            // Ignore startup and leave margin before note-off on the control thread.
-            if status == noErr, capture.count >= 100, capture.total < capture.target / 2 - UInt64(rate / 4) {
-                capture.heldVoiceLimits[unit.renderVoiceLimit] += 1
+            var peak: Float = 0, peakStep: Float = 0
+            var nonfinite = false
+            if !capture.frozen, status == noErr {
                 let output = UnsafeMutableAudioBufferListPointer(buffers)
                 if let samples = output[0].mData?.assumingMemoryBound(to: Float.self) {
-                    var peak: Float = 0
                     for index in 0..<Int(frames) {
                         let value = samples[index]
-                        if !value.isFinite { capture.heldNonfiniteBlocks += 1; break }
+                        if !value.isFinite { nonfinite = true; break }
                         peak = max(peak, abs(value))
                         if let previous = capture.previousSample {
-                            let step = abs(value - previous)
-                            if switching { capture.switchingPeakStep = max(step, capture.switchingPeakStep) }
-                            else { capture.heldPeakStep = max(step, capture.heldPeakStep) }
+                            peakStep = max(peakStep, abs(value - previous))
                         }
                         capture.previousSample = value
                     }
-                    if peak < 0.000001 { capture.heldSilentBlocks += 1 }
                 }
             }
             silent.pointee = ObjCBool(!audible || flags.contains(.unitRenderAction_OutputIsSilence))
@@ -201,10 +215,11 @@ private func writeProperty<T>(_ device:AudioObjectID,_ selector:AudioObjectPrope
                     capture.points[capture.count]=Point(frames:frames, wall:wall, cpu:cpu,
                         sampleTime:timestamp.pointee.mSampleTime, entry:entry,
                         callback:seconds(CLOCK_UPTIME_RAW)-entry,
-                        sampleTimeValid:timestamp.pointee.mFlags.contains(.sampleTimeValid))
+                        sampleTimeValid:timestamp.pointee.mFlags.contains(.sampleTimeValid),
+                        peak:peak, peakStep:peakStep, nonfinite:nonfinite, voiceLimit:unit.renderVoiceLimit)
                     capture.count += 1;capture.total += UInt64(frames)
                 } else { capture.overflow=true }
-                if capture.total>=capture.target || capture.overflow {
+                if capture.overflow || entry - capture.points[0].entry >= capture.duration {
                     capture.frozen=true;capture.done.signal()
                 }
             }
@@ -216,24 +231,35 @@ private func writeProperty<T>(_ device:AudioObjectID,_ selector:AudioObjectPrope
         print("Capturing output (audible: \(audible)): \(Int(rate)) Hz, \(duration) seconds")
         let holdStart = ProcessInfo.processInfo.systemUptime
         var switchTimes: [Double] = []
-        if switchSlope {
+        if switchSlope || switchFX {
             for second in 1..<Int(duration * 0.5) {
                 Thread.sleep(forTimeInterval:max(0, holdStart + Double(second) - ProcessInfo.processInfo.systemUptime))
-                let slope: MainFilterSlope? = second % 2 == 1 ? .db12 : nil
-                #if SYNTH_TEST_HOST
-                unit.parameterStorage.set { $0.mainFilterSlope = slope }
-                #else
-                params.set { $0.mainFilterSlope = slope }
-                #endif
+                if switchFX {
+                    let forward = second % 2 == 0
+                    unit.effectStorage.set(forward ? originalFX : alternateFX, document: forward ? document : swapped)
+                }
+                if switchSlope {
+                    let slope: MainFilterSlope? = second % 2 == 1 ? .db12 : nil
+                    #if SYNTH_TEST_HOST
+                    unit.parameterStorage.set { $0.mainFilterSlope = slope }
+                    #else
+                    params.set { $0.mainFilterSlope = slope }
+                    #endif
+                }
                 switchTimes.append(seconds(CLOCK_UPTIME_RAW))
                 capture.observedSwitches += 1
             }
         }
         Thread.sleep(forTimeInterval:max(0, holdStart + duration * 0.5 - ProcessInfo.processInfo.systemUptime))
+        let noteOffTime = seconds(CLOCK_UPTIME_RAW)
         for note in 48..<64 { sendNote(note, on: false, to: unit) }
         let completed=capture.done.wait(timeout:.now()+duration+15) == .success
         engine.stop();unit.deallocateRenderResources()
-        guard completed && !capture.overflow && capture.status==noErr else { throw NSError(domain:"Probe render failed",code:Int(capture.status)) }
+        guard completed && !capture.overflow && capture.status == noErr && capture.count > 20 else {
+            throw NSError(domain: "Probe render failed", code: Int(capture.status), userInfo: [
+                NSLocalizedDescriptionKey: "completed=\(completed), overflow=\(capture.overflow), callbacks=\(capture.count)"
+            ])
+        }
         let device=Array(capture.points.prefix(capture.count))
         let measured=Array(device.dropFirst(20))
         let gaps: [[String: Double]] = zip(measured, measured.dropFirst()).compactMap { previous, next in
@@ -252,7 +278,7 @@ private func writeProperty<T>(_ device:AudioObjectID,_ selector:AudioObjectPrope
         }
         let gapHistogram = Dictionary(grouping: gaps, by: { String(Int($0["offset_frames"]!.rounded())) }).mapValues(\.count)
         var report:[String:Any]=["sample_rate":rate,"requested_frames":requestedFrames,"requested_seconds":duration,"muted":!audible,
-            "device":summary(device,rate:rate,qos:capture.qos),"timestamp_gaps":gaps.count,"timestamp_offset_histogram":gapHistogram,"render_path":pathName,
+            "device":summary(device,rate:rate,qos:capture.qos),"timestamp_gaps":gaps.count,"timestamp_offset_histogram":gapHistogram,"render_path":deviceOnly ? "device pilot tone" : pathName,
             "scope":"Extended adaptive polyphony with sixteen requested notes, eight-second releases, Sync/Poly-Mod, high resonance, ladder and all FX. Note-off halfway through capture. Measures core callback, excluding downstream mixer/driver. Held signal is checked at the source; physical speaker signal is not recaptured. Device rate and buffer restored on completion/errors."]
         report["voice_circuit"] = CommandLine.arguments.contains("--cem") ? "cem" : "rev2"
         report["initial_slope_db_oct"] = CommandLine.arguments.contains("--fixed-12") ? 12 : 24
@@ -260,14 +286,29 @@ private func writeProperty<T>(_ device:AudioObjectID,_ selector:AudioObjectPrope
         report["missing_sample_timestamps"] = measured.filter { !$0.sampleTimeValid }.count
         report["callback_max_ms"] = measured.map(\.callback).max()! * 1000
         report["callback_deadline_misses"] = measured.filter { $0.callback > Double($0.frames)/rate }.count
-        report["held_voice_limit_histogram"] = Dictionary(uniqueKeysWithValues: capture.heldVoiceLimits.enumerated().filter { $0.element > 0 }.map { (String($0.offset), $0.element) })
-        report["held_slope_switches"] = capture.observedSwitches
-        if switchSlope {
-            report["held_peak_sample_step_near_switch"] = capture.switchingPeakStep
-            report["held_peak_sample_step_away_from_switch"] = capture.heldPeakStep
+        // Wall-clock gates remain aligned even when the device skips callbacks.
+        let held = measured.filter { $0.entry >= device[0].entry + 0.25 && $0.entry < noteOffTime - 0.25 }
+        report["held_voice_limit_histogram"] = Dictionary(grouping: held, by: { String($0.voiceLimit) }).mapValues(\.count)
+        report["held_slope_switches"] = switchSlope ? capture.observedSwitches : 0
+        report["held_fx_route_switches"] = switchFX ? capture.observedSwitches : 0
+        if switchSlope || switchFX {
+            var near: Float = 0, away: Float = 0
+            var next = 0
+            for point in held {
+                while next < switchTimes.count && switchTimes[next] < point.entry - 0.12 { next += 1 }
+                if next < switchTimes.count && abs(switchTimes[next] - point.entry) <= 0.12 {
+                    near = max(near, point.peakStep)
+                } else {
+                    away = max(away, point.peakStep)
+                }
+            }
+            report["held_peak_sample_step_near_switch"] = near
+            report["held_peak_sample_step_away_from_switch"] = away
         }
-        report["held_silent_blocks"] = capture.heldSilentBlocks
-        report["held_nonfinite_blocks"] = capture.heldNonfiniteBlocks
+        report["held_silent_blocks"] = held.filter { !$0.nonfinite && $0.peak < 0.000001 }.count
+        report["held_nonfinite_blocks"] = held.filter(\.nonfinite).count
+        report["rendered_frames"] = capture.total
+        report["elapsed_wall_seconds"] = measured.last!.entry - device[0].entry
         try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:URL(fileURLWithPath:path))
         print("Report: \(path)")
     }

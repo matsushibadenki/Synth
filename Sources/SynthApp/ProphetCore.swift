@@ -410,11 +410,17 @@ private struct VoiceDecimator {
     }
     func output() -> Float {
         let count = coefficients.count, half = count/2
-        var result = coefficients[half]*history[cursor+half]
-        for i in 0..<half {
-            result += coefficients[i]*(history[cursor+i]+history[cursor+count-1-i])
+        return history.withUnsafeBufferPointer { history in
+            coefficients.withUnsafeBufferPointer { coefficients in
+                let samples = history.baseAddress!.advanced(by: cursor)
+                let taps = coefficients.baseAddress!
+                var result = taps[half] * samples[half]
+                for i in 0..<half {
+                    result += taps[i] * (samples[i] + samples[count-1-i])
+                }
+                return result
+            }
         }
-        return result
     }
 }
 
@@ -574,6 +580,16 @@ struct SyncEdgeOscillator {
     }
 }
 
+private struct FixedPitchControls: Equatable {
+    let ratioA: Float
+    let ratioB: Float
+    let tuningRatio: Float
+    let fineB: Float
+    let lowFrequencyB: Float
+    let trackB: Bool
+    let trackFilter: Bool
+}
+
 private struct VoiceState {
     var note: Int = 60
     var active = false
@@ -583,6 +599,7 @@ private struct VoiceState {
     var velocity: Float = 1
     var velocityGain: Float = 1
     var onsetProgress: Float = 1
+    var fixedPitchTarget: Float?
     var fixedPitch = SIMD2<Float>(repeating: 261.63)
     var cachedHzA: Float = 261.63
     var cachedHzB: Float = 261.63
@@ -761,6 +778,7 @@ class ProphetLikeAudioUnit: AUAudioUnit {
     private var smoothedPolyMod = SIMD2<Float>.zero
     private var smoothedWheelMix: Float = 0
     private var controlsInitialized = false
+    private var fixedPitchControls: FixedPitchControls?
     private var mixGain: Float = 0.18
     private var spectralOscillator = SpectralOscillatorBank()
     private var spectralBlend: Float = 0
@@ -906,7 +924,7 @@ class ProphetLikeAudioUnit: AUAudioUnit {
             let p = self.renderParameters
             let circuit = p.voiceCircuit
             let ssm = circuit == .ssm
-            if let configuration=self.effectStorage.trySnapshot() { rack.prepare(configuration) }
+            rack.prepare(from: self.effectStorage)
             var eventCount = 0
             var eventOverflow = false
             if self.eventLock.try() {
@@ -972,19 +990,28 @@ class ProphetLikeAudioUnit: AUAudioUnit {
             let globalTune = p.masterTuneSemitones+p.pitchWheel*7
             let tuningRatio = powf(2,globalTune/12)
             let needsGlide=p.unisonMode && p.glideTime>0
+            let pitchControls: FixedPitchControls? = needsGlide ? nil : FixedPitchControls(
+                ratioA: ratioA, ratioB: ratioB, tuningRatio: tuningRatio, fineB: p.oscBFineCents,
+                lowFrequencyB: oscBLowFrequency, trackB: p.oscBKeyboardTrack, trackFilter: p.filterKeyboardTrack)
+            let refreshFixedPitch = initializeControls || pitchControls != self.fixedPitchControls
+            self.fixedPitchControls = pitchControls
             let glideCoefficient = -expm1(-1/(Double(sr)*Double(max(0.001,p.glideTime))))
             // Keep the original five oscillators free-running. Extra voices
             // only cost DSP while sounding, including their retirement tails.
             var processingMask: UInt32 = 0b11111
             for index in ExpressionParameters.minimumVoices..<self.voices.count {
                 if self.voices[index].active { processingMask |= 1 << index }
-                else { self.voices[index].coefficientsInitialized = false }
+                else {
+                    self.voices[index].coefficientsInitialized = false
+                    self.voices[index].fixedPitchTarget = nil
+                }
             }
             let targetMixGain = 0.18 * sqrtf(8 / Float(max(8, processingMask.nonzeroBitCount)))
             if initializeControls { self.mixGain = targetMixGain }
             for vi in self.voices.indices where processingMask & (1 << vi) != 0 {
                 let card = self.voices[vi].card
-                if !needsGlide {
+                if !needsGlide && (refreshFixedPitch || self.voices[vi].fixedPitchTarget != self.voices[vi].targetHz) {
+                    self.voices[vi].fixedPitchTarget = self.voices[vi].targetHz
                     // Keyboard scaling and panel tuning stay fixed for the
                     // segment. The two VCOs share the card's thermal drift.
                     let hz = self.voices[vi].targetHz * tuningRatio
@@ -1053,7 +1080,9 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                     let noisePWMMix: Float = noiseAmount>0.000001 ? noiseAmount:0
                     self.expressionAmounts += (expressionTarget-self.expressionAmounts)*rates.controlSlew
                     self.expressionPhase += expressionStep
-                    self.expressionPhase.formTruncatingRemainder(dividingBy:2 * .pi)
+                    if self.expressionPhase >= 2 * .pi {
+                        self.expressionPhase.formTruncatingRemainder(dividingBy: 2 * .pi)
+                    }
                     if self.oscillatorAmounts != oscillatorTarget {
                         self.oscillatorAmounts += (oscillatorTarget-self.oscillatorAmounts)*rates.controlSlew
                         if oscillatorTarget == .zero && max(self.oscillatorAmounts.x,self.oscillatorAmounts.y)<0.000001 {
@@ -1093,6 +1122,8 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                         let pinkNoise = (self.pink.x + self.pink.y + self.pink.z + white * 0.1848) * 0.2
                         let wheel = (lfo * (1-self.smoothedWheelMix) + pinkNoise * self.smoothedWheelMix) * p.modWheel
 
+                        // The wheel voltage is shared by every voice on this sub-sample.
+                        let wheelPitchRatio = p.lfoToOscA || p.lfoToOscB ? exp2f(wheel * 2) : 1
                         var outL: Float = 0
 
                         var internalVoices = processingMask
@@ -1111,7 +1142,7 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                                 let baseB=p.oscBLowFreqMode ? oscBLowFrequency*(trackB/261.6256):trackB*ratioB
                                 hzB=baseB*powf(2,(p.oscBFineCents+card.cents+card.scaleError*log2f(max(0.01,baseB)/261.6256))/1200)
                             }
-                            if p.lfoToOscB { hzB *= exp2f(wheel*2) }
+                            if p.lfoToOscB { hzB *= wheelPitchRatio }
                             let pwB = min(0.99,max(0.01,controls[6]+card.pulseB + (p.lfoToPWB ? wheel*0.49 : 0)))
                             let widthStepB=pwB-(voiceBuffer[vi].previousWidthB ?? pwB)
                             voiceBuffer[vi].previousWidthB=pwB
@@ -1133,20 +1164,24 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                                 hzA=baseA*powf(2,(card.cents+card.scaleError*log2f(max(0.01,baseA)/261.6256))/1200)
                             }
                             if p.polyModToFreqA { hzA *= exp2f(poly*4) }
-                            if p.lfoToOscA { hzA *= exp2f(wheel*2) }
+                            if p.lfoToOscA { hzA *= wheelPitchRatio }
 
                             hzA = min(sr * 0.45, max(0.01, hzA))
                             hzB = min(sr * 0.45, max(0.01, hzB))
-                            voiceBuffer[vi].previousAdvanceB=hzB/sr
-                            let startPhaseA=voiceBuffer[vi].phaseA/(2 * .pi)
+                            let stepA = hzA / sr
+                            let stepB = hzB / sr
+                            voiceBuffer[vi].previousAdvanceB = stepB
+                            let startPhaseA = p.oscSync ? voiceBuffer[vi].phaseA / (2 * .pi) : 0
                             var syncFraction: Double?
-                            voiceBuffer[vi].phaseA += (2.0 * .pi * Double(hzA)) / Double(sr)
-                            voiceBuffer[vi].phaseB += (2.0 * .pi * Double(hzB)) / Double(sr)
+                            let advanceA = (2.0 * .pi * Double(hzA)) / Double(sr)
+                            let advanceB = (2.0 * .pi * Double(hzB)) / Double(sr)
+                            voiceBuffer[vi].phaseA += advanceA
+                            voiceBuffer[vi].phaseB += advanceB
                             // B is the master; preserve the fractional time since its wrap.
                             if p.oscSync && voiceBuffer[vi].phaseB >= 2.0 * .pi {
-                                let fraction = (voiceBuffer[vi].phaseB - 2.0 * .pi) / (2.0 * .pi * Double(hzB) / Double(sr))
+                                let fraction = (voiceBuffer[vi].phaseB - 2.0 * .pi) / advanceB
                                 syncFraction=fraction
-                                voiceBuffer[vi].phaseA = fraction * (2.0 * .pi * Double(hzA) / Double(sr))
+                                voiceBuffer[vi].phaseA = fraction * advanceA
                             }
                             if voiceBuffer[vi].phaseA >= 2.0 * .pi {
                                 voiceBuffer[vi].phaseA -= 2.0 * .pi
@@ -1158,24 +1193,24 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                             let pwA = min(0.99,max(0.01,controls[5]+card.pulseA + (p.lfoToPWA ? wheel*0.49 : 0) + (p.polyModToPWA ? poly*0.49 : 0)))
                             let widthStepA=pwA-(voiceBuffer[vi].previousWidthA ?? pwA)
                             voiceBuffer[vi].previousWidthA=pwA
-                            let correctedA=p.oscSync ? voiceBuffer[vi].syncOscillator.sample(start:startPhaseA,step:Double(hzA/sr),
+                            let correctedA=p.oscSync ? voiceBuffer[vi].syncOscillator.sample(start:startPhaseA,step:Double(stepA),
                                 resetFraction:syncFraction,width:pwA,saw:p.oscASaw,pulse:p.oscAPulse,widthStep:widthStepA,circuit:circuit) : 0
                             var pulseA: Float=0,pulseB: Float=0
-                            var oscA = p.oscSync ? correctedA : self.oscillator(phase:voiceBuffer[vi].phaseA, saw:p.oscASaw, triangle:false, pulse:p.oscAPulse, width:pwA, step:hzA/sr,widthStep:widthStepA,pulseSample:&pulseA,circuit:circuit)
-                            var oscB = self.oscillator(phase:voiceBuffer[vi].phaseB, saw:p.oscBSaw, triangle:p.oscBTriangle, pulse:p.oscBPulse, width:pwB, step:hzB/sr,widthStep:widthStepB,pulseSample:&pulseB,circuit:circuit)
+                            var oscA = p.oscSync ? correctedA : self.oscillator(phase:voiceBuffer[vi].phaseA, saw:p.oscASaw, triangle:false, pulse:p.oscAPulse, width:pwA, step:stepA,widthStep:widthStepA,pulseSample:&pulseA,circuit:circuit)
+                            var oscB = self.oscillator(phase:voiceBuffer[vi].phaseB, saw:p.oscBSaw, triangle:p.oscBTriangle, pulse:p.oscBPulse, width:pwB, step:stepB,widthStep:widthStepB,pulseSample:&pulseB,circuit:circuit)
                             if noisePWMMix>0 && p.lfoToPWA && p.oscAPulse {
                                 if p.oscSync {
-                                    let held=voiceBuffer[vi].noiseSyncA.sample(start:startPhaseA,step:Double(hzA/sr),
+                                    let held=voiceBuffer[vi].noiseSyncA.sample(start:startPhaseA,step:Double(stepA),
                                         resetFraction:syncFraction,width:pwA,saw:p.oscASaw,pulse:true,
                                         widthStep:widthStepA,widthJump:true,circuit:circuit)
                                     oscA += (held-correctedA)*noisePWMMix
                                 } else {
-                                    oscA += PWMPulse.heldCorrection(phase:voiceBuffer[vi].phaseA,step:hzA/sr,baselineStep:hzA/sr,
+                                    oscA += PWMPulse.heldCorrection(phase:voiceBuffer[vi].phaseA,step:stepA,baselineStep:stepA,
                                         width:pwA,widthStep:widthStepA,mix:noisePWMMix,history:&voiceBuffer[vi].noisePulseA,originalPulse:pulseA)
                                 }
                             }
                             if noisePWMMix>0 && p.lfoToPWB && p.oscBPulse {
-                                oscB += PWMPulse.heldCorrection(phase:voiceBuffer[vi].phaseB,step:hzB/sr,baselineStep:hzB/sr,
+                                oscB += PWMPulse.heldCorrection(phase:voiceBuffer[vi].phaseB,step:stepB,baselineStep:stepB,
                                     width:pwB,widthStep:widthStepB,mix:noisePWMMix,history:&voiceBuffer[vi].noisePulseB,originalPulse:pulseB)
                             }
                             if self.spectralBlend > 0 && voiceBuffer[vi].active {
@@ -1334,6 +1369,7 @@ class ProphetLikeAudioUnit: AUAudioUnit {
             voices[idx].onsetProgress = 0
             voices[idx].velocityGain=voices[idx].velocity
             voices[idx].glideHz = hz; voices[idx].glide.reset(hz)
+            voices[idx].fixedPitchTarget = nil
         }
     }
 
@@ -1427,6 +1463,7 @@ class ProphetLikeAudioUnit: AUAudioUnit {
                 voices[i].onsetProgress = 0
                 voices[i].velocityGain=voices[i].velocity
                 voices[i].glideHz = voices[i].targetHz; voices[i].glide.reset(hz)
+                voices[i].fixedPitchTarget = nil
             }
         }
     }

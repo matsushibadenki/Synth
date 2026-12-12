@@ -30,12 +30,17 @@ enum FXDelayKernels {
 /// Fixed-capacity stereo storage; allocated before the render callback starts.
 final class FXStereoLine {
     private var samples: [SIMD2<Float>]
+    private let capacity: Int
     private var cursor = 0
-    init(capacity: Int) { samples=Array(repeating:.zero,count:max(40,capacity)) }
+    init(capacity: Int) {
+        self.capacity = max(40, capacity)
+        // Mirror the first taps at the end so a wrapped FIR window is contiguous.
+        samples = Array(repeating: .zero, count: self.capacity + FXDelayKernels.count - 1)
+    }
     func readBandlimited(_ delay: Float,speed: Float) -> SIMD2<Float> {
-        let d=min(Float(samples.count-18),max(17,delay))
+        let d=min(Float(capacity-18),max(17,delay))
         var position=Float(cursor)-d
-        if position<0 { position += Float(samples.count) }
+        if position<0 { position += Float(capacity) }
         let index=Int(position), fraction=position-Float(index)
         let phasePosition=fraction*Float(FXDelayKernels.phases)
         let phase=min(FXDelayKernels.phases-1,Int(phasePosition)), phaseMix=phasePosition-Float(phase)
@@ -47,37 +52,45 @@ final class FXStereoLine {
         let next=base+(FXDelayKernels.phases+1)*FXDelayKernels.count
         var result=SIMD2<Float>.zero
         var sampleIndex=index-15
-        if sampleIndex<0 { sampleIndex += samples.count }
-        let kernels=FXDelayKernels.coefficients
-        // At unity speed (and exact bank boundaries), the second
-        // interpolation has zero weight.
-        if bankMix == 0 {
-            for tap in 0..<FXDelayKernels.count {
-                let coefficient = kernels[base+tap]*(1-phaseMix)+kernels[base+32+tap]*phaseMix
-                result += samples[sampleIndex]*coefficient
-                sampleIndex += 1
-                if sampleIndex == samples.count { sampleIndex=0 }
+        if sampleIndex<0 { sampleIndex += capacity }
+        let kernels = FXDelayKernels.coefficients
+        samples.withUnsafeBufferPointer { history in
+            kernels.withUnsafeBufferPointer { coefficients in
+                let samples = history.baseAddress!.advanced(by: sampleIndex)
+                let taps = coefficients.baseAddress!.advanced(by: base)
+                let count = FXDelayKernels.count
+                // Keep the interpolation and summation order identical.
+                if bankMix == 0 {
+                    for tap in 0..<count {
+                        let coefficient = taps[tap]*(1-phaseMix)+taps[count+tap]*phaseMix
+                        result += samples[tap]*coefficient
+                    }
+                } else {
+                    let upper = coefficients.baseAddress!.advanced(by: next)
+                    for tap in 0..<count {
+                        let a=taps[tap]*(1-phaseMix)+taps[count+tap]*phaseMix
+                        let b=upper[tap]*(1-phaseMix)+upper[count+tap]*phaseMix
+                        result += samples[tap]*(a+(b-a)*bankMix)
+                    }
+                }
             }
-            return result
-        }
-        for tap in 0..<FXDelayKernels.count {
-            let a=kernels[base+tap]*(1-phaseMix)+kernels[base+32+tap]*phaseMix
-            let b=kernels[next+tap]*(1-phaseMix)+kernels[next+32+tap]*phaseMix
-            result += samples[sampleIndex]*(a+(b-a)*bankMix)
-            sampleIndex += 1
-            if sampleIndex == samples.count { sampleIndex=0 }
         }
         return result
     }
     func read(_ delay: Float) -> SIMD2<Float> {
-        let d=min(Float(samples.count-3),max(1,delay))
+        let d=min(Float(capacity-3),max(1,delay))
         var position=Float(cursor)-d
-        if position < 0 { position += Float(samples.count) }
-        if position >= Float(samples.count) { position=0 }
+        if position < 0 { position += Float(capacity) }
+        if position >= Float(capacity) { position=0 }
         let index=Int(position), fraction=position-Float(index)
-        return samples[index]*(1-fraction)+samples[(index+1)%samples.count]*fraction
+        return samples[index]*(1-fraction)+samples[index+1]*fraction
     }
-    func write(_ value: SIMD2<Float>) { samples[cursor]=value; cursor=(cursor+1)%samples.count }
+    func write(_ value: SIMD2<Float>) {
+        samples[cursor] = value
+        if cursor < FXDelayKernels.count - 1 { samples[capacity + cursor] = value }
+        cursor += 1
+        if cursor == capacity { cursor = 0 }
+    }
     func reset() {
         for i in samples.indices { samples[i] = .zero };cursor=0
     }
@@ -88,10 +101,14 @@ final class FXStereoLine {
 /// Storage and coefficients are prepared off the audio thread.
 final class FXRingOversampler {
     static let latency = 24
-    private var input=[SIMD2<Float>](repeating:.zero,count:32)
-    private var output=[SIMD2<Float>](repeating:.zero,count:128)
+    // Duplicate the rings so each FIR reads a contiguous, newest-first window.
+    private var input=[SIMD2<Float>](repeating:.zero,count:64)
+    private var output=[SIMD2<Float>](repeating:.zero,count:256)
     private var taps=[Float](repeating:0,count:97)
+    private var interpolationTaps = [Float]()
     private var inputCursor=0, outputCursor=0
+    private var lastDrive: Float = .nan
+    private var driveNormalization: Float = 1
     init() {
         var sum: Float=0
         for i in 0..<97 {
@@ -101,34 +118,78 @@ final class FXRingOversampler {
             taps[i]=Float(sinc*window); sum += taps[i]
         }
         for i in taps.indices { taps[i] /= sum }
+        interpolationTaps = (0..<4).flatMap { phase in
+            stride(from: phase, to: taps.count, by: 4).map { taps[$0] * 4 }
+        }
     }
     func reset() {
         for i in input.indices { input[i] = .zero }
         for i in output.indices { output[i] = .zero }
         inputCursor=0;outputCursor=0
     }
-    var alignedDry: SIMD2<Float> { input[(inputCursor-Self.latency)&31] }
+    var alignedDry: SIMD2<Float> { input[inputCursor+Self.latency] }
+
     func process(_ sample: SIMD2<Float>,carrier: inout Float,step: Float,drive: Float) -> SIMD2<Float> {
-        inputCursor=(inputCursor+1)&31
+        inputCursor=(inputCursor-1)&31
         input[inputCursor]=sample
-        let normalization=tanhf(drive)
-        for phase in 0..<4 {
-            var up=SIMD2<Float>.zero
-            var tap=phase, age=0
-            while tap<97 {
-                up += input[(inputCursor-age)&31]*(taps[tap]*4)
-                tap += 4; age += 1
-            }
-            carrier += step/4; carrier -= floorf(carrier)
-            let shaped=SIMD2(tanhf(up.x*drive),tanhf(up.y*drive))/normalization
-            outputCursor=(outputCursor+1)&127
-            output[outputCursor]=shaped*sinf(carrier*2 * .pi)
+        input[inputCursor+32]=sample
+        if drive != lastDrive {
+            driveNormalization = tanhf(drive)
+            lastDrive = drive
         }
-        // The last high-rate phase is three sub-samples after the host grid.
-        // Decimate at phase zero to keep wet and dry at exactly 24 samples.
-        var result=SIMD2<Float>.zero
-        for i in 0..<97 { result += output[(outputCursor-3-i)&127]*taps[i] }
+        let normalization = driveNormalization
+        let inputStart = inputCursor
+        var writeIndex = outputCursor
+        let result = input.withUnsafeBufferPointer { inputHistory in
+            interpolationTaps.withUnsafeBufferPointer { interpolation in
+                taps.withUnsafeBufferPointer { decimation in
+                    output.withUnsafeMutableBufferPointer { outputHistory in
+                        let history = inputHistory.baseAddress!.advanced(by: inputStart)
+                        let coefficients = interpolation.baseAddress!
+                        var tapStart = 0
+                        for phase in 0..<4 {
+                            let count = phase == 0 ? 25 : 24
+                            var up = SIMD2<Float>.zero
+                            for age in 0..<count {
+                                up += history[age] * coefficients[tapStart+age]
+                            }
+                            tapStart += count
+                            carrier += step/4; carrier -= floorf(carrier)
+                            let shaped=SIMD2(tanhf(up.x*drive),tanhf(up.y*drive))/normalization
+                            writeIndex=(writeIndex-1)&127
+                            let value = shaped*sinf(carrier*2 * .pi)
+                            outputHistory[writeIndex] = value
+                            outputHistory[writeIndex+128] = value
+                        }
+                        // Phase zero lies three samples behind the last phase.
+                        let window = outputHistory.baseAddress!.advanced(by: writeIndex+3)
+                        let kernel = decimation.baseAddress!
+                        var sum = SIMD2<Float>.zero
+                        for tap in 0..<97 { sum += window[tap]*kernel[tap] }
+                        return sum
+                    }
+                }
+            }
+        }
+        outputCursor = writeIndex
         return result
+    }
+}
+
+// Reuse the exact conversion while a smoothed knob holds the same value.
+// Moving controls and mode changes still evaluate powf at sample rate.
+private struct FXControlPower {
+    private var input: Float = .nan
+    private var base: Float = .nan
+    private var output: Float = 0
+
+    @inline(__always) mutating func value(base: Float, input: Float) -> Float {
+        if self.input != input || self.base != base {
+            output = powf(base, input)
+            self.input = input
+            self.base = base
+        }
+        return output
     }
 }
 
@@ -143,6 +204,8 @@ final class FXProcessor {
     private var tankTimes=Array(repeating:Float(0),count:8)
     private var tankGains=Array(repeating:Float(0),count:8)
     private var tankFilters=Array(repeating:SIMD2<Float>.zero,count:8)
+    private var ratePower = FXControlPower()
+    private var ringModRatePower = FXControlPower()
     private var target=SIMD8<Float>(repeating:0)
     private var smooth=SIMD8<Float>(repeating:0)
     private var phase: Float=0, carrier: Float=0, pitchPhase: Float=0, reversePhase: Float=0
@@ -235,7 +298,7 @@ final class FXProcessor {
         return dry*(1-mix)+wet*mix
     }
     private func modulation(_ input: SIMD2<Float>,studio: Bool) -> SIMD2<Float> {
-        let rate=studio ? 0.05*powf(100,smooth[0]):0.03*powf(5/0.03,smooth[0])
+        let rate=studio ? 0.05*ratePower.value(base:100,input:smooth[0]):0.03*ratePower.value(base:5/0.03,input:smooth[0])
         phase += rate/sr; phase -= floorf(phase)
         let a=sinf(2 * .pi * phase), b=sinf(2 * .pi * phase + .pi*0.5)
         let dimension=studio ? settings.mode == 0:settings.mode == 0
@@ -256,7 +319,7 @@ final class FXProcessor {
     }
     private func echo(_ input: SIMD2<Float>,mode: Int,studio: Bool=false) -> SIMD2<Float> {
         let normalized=smooth[0]
-        let milliseconds: Float=25*powf(80,normalized)
+        let milliseconds: Float=25*ratePower.value(base:80,input:normalized)
         let desired=milliseconds*0.001*sr
         delaySamples += (desired-delaySamples)*min(1,1/(sr*0.05))
         let modulation=studio ? smooth[1]:smooth[3]
@@ -337,10 +400,10 @@ final class FXProcessor {
         return wet
     }
     private func ring(_ input: SIMD2<Float>) -> SIMD2<Float> {
-        phase += 0.1*powf(250,smooth[1])/sr; phase -= floorf(phase)
+        phase += 0.1*ringModRatePower.value(base:250,input:smooth[1])/sr; phase -= floorf(phase)
         let lfo=settings.mode%2 == 0 ? sinf(phase*2 * .pi):1-4*abs(phase-0.5)
         let low=settings.mode < 2
-        let frequency=(low ? 0.6*powf(80/0.6,smooth[0]):30*powf(4000/30,smooth[0]))*powf(2,lfo*smooth[2]*2)
+        let frequency=(low ? 0.6*ratePower.value(base:80/0.6,input:smooth[0]):30*ratePower.value(base:4000/30,input:smooth[0]))*powf(2,lfo*smooth[2]*2)
         return ringOversampler!.process(input,carrier:&carrier,step:min(sr*0.4,frequency)/sr,drive:1+smooth[3]*7)
     }
     private func looper(_ input: SIMD2<Float>) -> SIMD2<Float> {
@@ -364,23 +427,33 @@ final class FXProcessor {
 
 /// Audio thread owns processor state. UI supplies only validated small snapshots.
 final class EffectsRackDSP {
+    private var observedRevision: UInt64?
     private var configuration=try! FXDocument.initial.configuration()
     private var processors: [FXProcessor?]
     private var values=Array(repeating:SIMD2<Float>.zero,count:9)
-    private var previous=SIMD2<Float>.zero
-    private var transition: Float=1
-    private let sampleRate: Float
+    private var lastOutput = SIMD2<Float>.zero
+    private var routeAnchor = SIMD2<Float>.zero
+    private var routeMix: Float = 0
+    private var routeChanged = false
+    private let routeStep: Float
     init(sampleRate: Float) {
-        self.sampleRate=sampleRate
+        routeStep = 1 / (sampleRate * 0.01)
         processors=EffectKind.allCases.map { (1...6).contains($0.rawValue) ? FXProcessor(kind:$0,sampleRate:sampleRate):nil }
     }
     func reset() {
         for processor in processors { processor?.reset() }
         for i in values.indices { values[i] = .zero }
-        previous = .zero;transition=1
+        lastOutput = .zero
+        routeAnchor = .zero
+        routeMix = 0
+        routeChanged = false
     }
+    func prepare(from storage: SharedEffects) {
+        if let next = storage.trySnapshot(after: &observedRevision) { prepare(next) }
+    }
+
     func prepare(_ next: FXRenderConfiguration) {
-        if configuration.steps != next.steps { transition=0 }
+        if configuration.steps != next.steps { routeChanged = true }
         configuration=next
         for i in 1...6 { processors[i]?.configure(next.settings[i]) }
     }
@@ -395,11 +468,26 @@ final class EffectsRackDSP {
             } else if step.id == 8 { values[8]=a }
             else { values[step.id]=processors[step.id]!.process(a) }
         }
-        let output=values[8]
-        transition=min(1,transition+1/(sampleRate*0.01))
-        let result=previous*(1-transition)+output*transition
-        if transition == 1 { previous=output }
-        return SIMD2(result.x.isFinite ? min(1,max(-1,result.x)):0,result.y.isFinite ? min(1,max(-1,result.y)):0)
+        var output = bounded(values[8])
+        if routeChanged {
+            // Anchor each edit to the sample that actually left the rack, even
+            // when an earlier edit is still fading. Process only one graph.
+            routeAnchor = lastOutput
+            routeMix = 1
+            routeChanged = false
+            output = lastOutput
+        } else if routeMix > 0 {
+            routeMix = max(0, routeMix - routeStep)
+            let fade = routeMix * routeMix * (3 - 2 * routeMix)
+            output = routeAnchor * fade + output * (1 - fade)
+        }
+        lastOutput = output
+        return output
+    }
+
+    @inline(__always) private func bounded(_ sample: SIMD2<Float>) -> SIMD2<Float> {
+        SIMD2(sample.x.isFinite ? min(1,max(-1,sample.x)):0,
+              sample.y.isFinite ? min(1,max(-1,sample.y)):0)
     }
     var loopState: Int { processors[4]?.loopState ?? 0 }
     var loopSeconds: Float { processors[4]?.loopSeconds ?? 0 }

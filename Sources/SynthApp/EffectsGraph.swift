@@ -187,7 +187,7 @@ struct FXDocument: Codable, Equatable {
 }
 enum FXGraphError: Error { case document, port, duplicate, occupied, cycle }
 struct FXRenderStep: Equatable { let id: Int, a: Int, b: Int }
-struct FXRenderConfiguration {
+struct FXRenderConfiguration: Equatable {
     var settings: [FXSettings]
     var steps: [FXRenderStep]
 }
@@ -256,6 +256,7 @@ struct FXEditor {
 final class SharedEffects {
     private let lock=NSLock()
     private var configuration=try! FXDocument.initial.configuration()
+    private var revision: UInt64 = 0
     private var loopState=0, loopSeconds: Float=0
     private var document=FXDocument.initial
     func documentSnapshot() -> FXDocument { lock.lock();defer { lock.unlock() };return document }
@@ -264,20 +265,37 @@ final class SharedEffects {
         var next=next
         next.settings[4].loopSerial=configuration.settings[4].loopSerial
         next.settings[4].loopAction=configuration.settings[4].loopAction
-        configuration=next
+        if configuration != next {
+            configuration = next
+            revision &+= 1
+        }
         if let document { self.document=document }
         lock.unlock()
     }
     func sendLoop(_ action: Int) {
         lock.lock(); configuration.settings[4].loopSerial &+= 1
-        configuration.settings[4].loopAction=action; lock.unlock()
+        configuration.settings[4].loopAction=action
+        revision &+= 1
+        lock.unlock()
     }
     func resetLoop() {
         lock.lock(); configuration.settings[4].loopSerial=0; configuration.settings[4].loopAction=0
+        revision &+= 1
         loopState=0; loopSeconds=0; lock.unlock()
     }
     func trySnapshot() -> FXRenderConfiguration? {
-        guard lock.try() else { return nil }; defer { lock.unlock() }; return configuration
+        var seen: UInt64?
+        return trySnapshot(after: &seen)
+    }
+
+    // Each render instance owns its cursor. A failed try-lock leaves it
+    // untouched so the same update is retried on the next render.
+    func trySnapshot(after seen: inout UInt64?) -> FXRenderConfiguration? {
+        guard lock.try() else { return nil }
+        defer { lock.unlock() }
+        guard seen != revision else { return nil }
+        seen = revision
+        return configuration
     }
     func reportLoop(state: Int,seconds: Float) {
         guard lock.try() else { return }; loopState=state; loopSeconds=seconds; lock.unlock()

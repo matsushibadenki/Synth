@@ -3,7 +3,11 @@ import Foundation
 @main struct EffectsRegression {
     static func main() throws {
         try graphTests()
-        for sr: Float in [44_100,48_000,96_000] { try audioTests(sr) }
+        try snapshotTests()
+        for sr: Float in [44_100,48_000,96_000] {
+            try routeTransitionTests(sr)
+            try audioTests(sr)
+        }
         try looperTests()
         try ringSpectrumTest()
         print("Effects: graph / modes / impulse tails / stereo / feedback / looper / serialization passed")
@@ -42,6 +46,84 @@ import Foundation
         let value=rack.process(SIMD2(0.2,0.4))
         check(abs(value.x-0.2)<0.00001 && abs(value.y-0.4)<0.00001,"Parallel A/B gain")
         print("UNGE port: atomic batch / type-direction / cardinality / cycle / history / persistence / parallel passed")
+    }
+    static func snapshotTests() throws {
+        let storage = SharedEffects()
+        var first: UInt64?
+        var second: UInt64?
+        let initial = storage.trySnapshot(after: &first)
+        check(initial != nil && storage.trySnapshot(after: &second) == initial, "Each reader receives its initial configuration")
+        check(storage.trySnapshot(after: &first) == nil, "An unchanged configuration must skip preparation")
+        var document = FXDocument.initial
+        document.nodes[1].x += 20
+        storage.set(try document.configuration(), document: document)
+        check(storage.documentSnapshot() == document, "Position-only changes must still be saved")
+        check(storage.trySnapshot(after: &first) == nil, "Position-only edits must not refresh DSP")
+
+        storage.sendLoop(1)
+        document.nodes[2].settings.enabled = true
+        storage.set(try document.configuration(), document: document)
+        let next = storage.trySnapshot(after: &first)
+        check(next?.settings[2].enabled == true && next?.settings[4].loopAction == 1, "An FX edit must retain a pending loop command")
+        check(storage.trySnapshot(after: &second) == next, "One reader must not consume another reader's update")
+        storage.sendLoop(1)
+        let repeated = storage.trySnapshot(after: &first)
+        check(repeated?.settings[4].loopSerial == 2, "Repeating the same loop action must advance its serial")
+        storage.resetLoop()
+        let reset = storage.trySnapshot(after: &first)
+        check(reset?.settings[4].loopSerial == 0 && reset?.settings[4].loopAction == 0, "A loop reset must reach the DSP")
+
+        let cached = EffectsRackDSP(sampleRate: 96_000)
+        let repeatedPreparation = EffectsRackDSP(sampleRate: 96_000)
+        for block in 0..<24 {
+            if block == 8 {
+                document.nodes[2].settings.values[4] = 0.7
+                storage.set(try document.configuration())
+            }
+            cached.prepare(from: storage)
+            if let config = storage.trySnapshot() { repeatedPreparation.prepare(config) }
+            for frame in 0..<64 {
+                let sample = sinf(Float(block * 64 + frame) * 0.05) * 0.25
+                let input = SIMD2(sample, -sample)
+                check(cached.process(input) == repeatedPreparation.process(input), "Skipping unchanged FX setup must preserve output bits")
+            }
+        }
+    }
+
+    static func routeTransitionTests(_ rate: Float) throws {
+        var direct = FXDocument.initial
+        direct.edges = [.init(from: 0, to: 8, port: "in")]
+        var disconnected = direct
+        disconnected.edges = []
+        let connected = try direct.configuration()
+        let muted = try disconnected.configuration()
+        let rack = EffectsRackDSP(sampleRate: rate)
+        rack.prepare(connected)
+        let input = SIMD2<Float>(0.8, -0.4)
+        for _ in 0..<Int(rate * 0.012) { _ = rack.process(input) }
+        check(rack.process(input) == input, "Settled path must preserve stereo input")
+        let steps = Int(rate * 0.003)
+        var last = rack.process(input)
+        for configuration in [muted, connected, muted, connected, muted] {
+            rack.prepare(configuration)
+            check(rack.process(input) == last, "Repatch must start at the last emitted sample")
+            for index in 0..<steps {
+                if index == 1 { rack.prepare(configuration) }
+                let sample = rack.process(input)
+                check(abs(sample.x - last.x) < 0.005 && abs(sample.y - last.y) < 0.005,
+                      "Rapid repatch must not introduce a step")
+                last = sample
+            }
+        }
+        for _ in 0..<Int(rate * 0.012) { _ = rack.process(input) }
+        check(rack.process(input) == .zero, "Disconnected path must settle to silence")
+        rack.prepare(connected)
+        check(rack.process(input) == .zero, "Reconnect starts from the current output")
+        let moving = rack.process(SIMD2<Float>(0.65, -0.35))
+        check(moving.x > 0 && moving.x < 0.01 && moving.y < 0, "Reconnect must fade in the live waveform")
+        for _ in 0..<Int(rate * 0.012) { _ = rack.process(input) }
+        check(rack.process(input) == input, "Reconnected output must regain exact unity")
+        print("Route continuity at \(Int(rate)) Hz: repeated edits and moving stereo input passed")
     }
     static func isolated(_ kind: EffectKind,_ settings: FXSettings) throws -> FXRenderConfiguration {
         var doc=FXDocument.initial

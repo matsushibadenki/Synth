@@ -35,6 +35,24 @@ Choose 12 or 24 dB/oct under Main Filter on the SYNTH tab. The 48 kHz Mac app ca
 Use this section for current priorities; subsequent milestones retain implementation history and measurement conditions.
 当前优先级见本节，后续阶段保留实现历史与测量条件。
 
+- 🟢 [Done] 多音レンダーの共通MODピッチ倍率と位相増分を再利用し、デシメーターの連続したFIR窓の参照を軽量化。16音固定・Sync／Poly-Mod・高共振・全FX・64フレームのオフライン比較で、Rev.2／CEM／SSM × 44.1／48／96 kHzの全9条件のステレオ出力ハッシュが一致。96 kHzのCPU中央値はRev.2が1.936→1.774 ms、CEMが1.958→1.925 ms、SSMが1.820→1.775 ms。96 kHz・64フレーム実出力でCPU時間p95は下がったが、期限超過と時刻欠落は残った。追加の固定ピッチ再利用は波形一致を確認し、実出力の再比較は基準音のタイムアウトにより保留。[測定結果](docs/performance/voice-output-2026-12-12/README.md)
+  Reused the shared MOD pitch ratio and phase increments, and reduced FIR window access overhead in the voice decimator. Offline stereo hashes matched in all nine combinations of Rev.2/CEM/SSM and 44.1/48/96 kHz with sixteen fixed voices, Sync/Poly-Mod, high resonance, all FX, and 64-frame blocks. At 96 kHz, median CPU time was 1.936→1.774 ms for Rev.2, 1.958→1.925 ms for CEM, and 1.820→1.775 ms for SSM. The 96 kHz/64-frame output run had lower DSP p95, with deadline misses and gaps remaining. The fixed-pitch follow-up matched offline hashes; a pilot timeout blocked its device-output A/B.
+  复用共用的 MOD 音高倍率和相位增量，降低降采样 FIR 窗口读取开销。在固定 16 声部、Sync／Poly-Mod、高共振、全部效果和 64 帧下，Rev.2／CEM／SSM 与 44.1／48／96 kHz 的九组离线立体声哈希全部一致。96 kHz 的 CPU 中位数分别为 1.936→1.774、1.958→1.925 和 1.820→1.775 ms，96 kHz／64 帧设备输出的 DSP p95 下降，仍有超时和时间戳缺口。固定音高优化的离线哈希一致，后续设备 A/B 因基准音超时而中止。
+- 🟢 [Done] Ring FXの4倍オーバーサンプリングを軽量化。FIRの係数と加算順、24サンプルのレイテンシーを保ち、単体のスレッドCPU時間中央値は384,000フレームで160.7→114.2 ms。ウェット出力と整列済みドライ出力のハッシュが一致。96 kHz・64フレームの実出力で、2回ずつの期限超過は計197→50件。基準音では欠落0件、全FXでは欠落が残る。[実測結果](docs/performance/ring-output-2026-12-12/README.md)
+  Optimized Ring FX 4× oversampling without changing FIR coefficients, accumulation order, or its 24-sample latency. Median isolated thread CPU time fell from 160.7 to 114.2 ms per 384,000 frames. Wet and aligned dry hashes matched. In 96 kHz/64-frame device runs, callback deadline misses fell from 197 to 50 over two trials per build. The pilot tone had no timestamp gaps; the all-FX synth still had gaps.
+  优化 Ring FX 的 4 倍过采样，保留 FIR 系数、累加顺序及 24 采样延迟。每 384,000 帧的单线程 CPU 时间中位数从 160.7 降至 114.2 ms。湿声与对齐干声的哈希一致，96 kHz／64 帧设备输出中，各两次试验的回调超时总数由 197 降至 50。基准音无时间戳缺口，全效果合成器仍有缺口。
+- 🟢 [Done] FX遅延線の補間窓を連続化し、44.1／48／96 kHzで出力ハッシュ一致。96 kHz・64フレームの2ワーカー負荷では、DSP時間p95は0.662→0.588 ms。基準音では時刻欠落0件、音源では欠落が残る。[切り分け結果](docs/performance/fx-isolation-2026-12-12/README.md)
+  Contiguous FX interpolation windows preserve the output hashes at 44.1/48/96 kHz. With two added workers at 96 kHz/64 frames, measured DSP p95 was 0.662 vs 0.588 ms. Pilot-tone output had no gaps, while gaps remained with the synth active.
+  连续效果插值窗口保持 44.1／48／96 kHz 输出哈希一致。在 96 kHz／64 帧双工作进程试验中，DSP p95 为 0.662 与 0.588 ms。基准音无缺口，合成器仍存在缺口。
+- 🟢 [Done] 安定したFXノブの指数変換を再利用。44.1／48／96 kHzで、ノブ変更・配線変更を含むオフライン出力ハッシュは一致。96 kHz・64フレームの実出力では押鍵中の無音ブロックは0件だが、高いシステム負荷の下で期限超過と時刻欠落が残る。[変更前後の実測](docs/performance/fx-output-2026-12-12/README.md)
+  Stable FX controls reuse exact exponential conversions. Offline output hashes match at 44.1/48/96 kHz. The 96 kHz/64-frame output test had no silent held blocks, with deadline misses and timestamp gaps under high system load.
+  稳定的效果旋钮复用精确的指数换算。44.1／48／96 kHz 离线输出哈希一致。96 kHz／64 帧实际输出的按键区间无静音块，高系统负载下仍出现超时与时间戳缺口。
+- 🟢 [Done] レンダー区間ごとのFX再設定を、配線・設定・ルーパー命令の変更時に限定。ノードの位置だけを変更した場合は表示と保存状態を更新し、音声処理の再設定を省く。
+  FX setup runs only when routing, settings or loop commands change. Node moves still update the editor and saved document without refreshing DSP.
+  仅在路由、设置或循环指令变化时重新配置效果。移动节点仍会更新编辑器与保存文档，无需重新配置 DSP。
+- 🟢 [Done] FXの配線を短時間に連続変更した場合の出力段差を修正。直前に出力したステレオサンプルから新しい経路へ10 msで滑らかにつなぐ。44.1／48／96 kHzの非無音入力で、切断・再接続・短時間の連続切替を検証。
+  Rapid FX repatching now starts each 10 ms fade from the last emitted stereo sample. Non-silent disconnect, reconnect and repeated edits are covered at 44.1/48/96 kHz.
+  快速修改效果连线时，每次 10 ms 淡化均从最近输出的立体声采样开始。已在 44.1／48／96 kHz 下验证非静音输入的断开、重连与连续切换。
 - 🟢 [Done] SYNTHのボイス回路メニューにSSMを追加。SSM2030のランプと疑似三角波、SSM2040の外部共振帰還付き4段フィルター、SSM2050のコンデンサーとアタック比較器、SSM2020の線形CVと差動入力の電流モデルを組み合わせる。音色メモリとAUv3状態に保存する。
   The SYNTH voice-circuit menu adds SSM, combining the SSM2030 ramp and pseudo-triangle, SSM2040 four stages with external resonance feedback, SSM2050 timing capacitor and attack comparator, and SSM2020 differential input with linear control current. The setting is stored in programs and AUv3 state.
   SYNTH 声部电路菜单新增 SSM，包含 SSM2030 斜坡与伪三角波、带外部共振反馈的 SSM2040 四级滤波器、SSM2050 定时电容和起音比较器，以及 SSM2020 差分输入和线性控制电流。音色记忆和 AUv3 状态保存该设置。
@@ -119,9 +137,9 @@ Use this section for current priorities; subsequent milestones retain implementa
 - 🟢 [Done] FX経路変更を伴う180秒のUI／GPU負荷試験。33,750コールバック、90回のFX切替でDSP期限超過0。
   180-second UI/GPU stress with 90 FX switches: zero kernel overruns across 33,750 callbacks.
   180秒UI／GPU压力测试，90次效果切换、33,750次回调，音源超时0。
-- 🟠 [Next] オフラインの待機有無・非CPU時間の追加切り分けと、LFO／ノイズ混合補正の配分。FX経路切替の音質検証。
-  Compare paced/unpaced offline execution, attribute non-CPU time, refine mixed LFO/noise correction, and test FX-routing transition sound quality.
-  比较离线定时／连续执行、细分非CPU耗时，改进LFO／噪声混合修正，并验证效果路由切换音质。
+- 🟠 [Next] オフラインの待機有無・非CPU時間の追加切り分けと、LFO／ノイズ混合補正の配分。残響を含むFX経路切替の聴感比較。
+  Compare paced/unpaced offline execution, attribute non-CPU time, refine mixed LFO/noise correction, and audition FX-routing transitions with active effect tails.
+  比较离线定时／连续执行、细分非CPU耗时，改进LFO／噪声混合修正，并试听带效果尾音的路由切换。
 - 🟢 [Done] CoreMIDI自動接続、DAW入力先SYNTH/05、ノート／サステイン／Pitch／Mod、入力別保持と切断時解放。
   CoreMIDI auto-connect, SYNTH/05 DAW input, notes/sustain/wheels and per-input ownership/release.
   CoreMIDI自动连接、SYNTH/05 DAW输入、音符／延音／轮控及独立保持／断开释放。
